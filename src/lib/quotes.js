@@ -416,6 +416,23 @@ export const QUOTE_STATES = {
   declined: { label: 'Declined', badge: 'badge-declined', hint: 'The parent said no' }
 }
 
+const monthNo = (isoDate) => Number(isoDate.slice(0, 4)) * 12 + Number(isoDate.slice(5, 7)) - 1
+
+/** The invoices an approved quote pays: its student's invoices for the months it covers, earliest first. */
+export function quoteInvoices(x, invoices) {
+  if (x.status !== 'accepted' || !x.studentId || !x.from || !x.to) return []
+  const first = monthNo(x.from)
+  const last = monthNo(x.to)
+  return (invoices || []).filter((inv) => inv.studentId === x.studentId && inv.year * 12 + inv.month >= first && inv.year * 12 + inv.month <= last)
+    .sort((a, b) => (a.year - b.year) || (a.month - b.month))
+}
+
+/** The approved quotes that pay an invoice (those covering its month), newest first. */
+export const invoiceQuotes = (inv, quotes) => (quotes || [])
+  .filter((x) => x.status === 'accepted' && x.studentId === inv.studentId && x.from && x.to &&
+    monthNo(x.from) <= inv.year * 12 + inv.month && monthNo(x.to) >= inv.year * 12 + inv.month)
+  .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+
 /** Money recorded on a quote. */
 export const quotePaid = (x) => round((x.payments || []).reduce((s, p) => s + (Number(p.amount) || 0), 0))
 

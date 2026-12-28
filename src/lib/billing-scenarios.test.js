@@ -412,3 +412,18 @@ test('quote states and lessons paid for', () => {
   assert.deepEqual(quoteProgress(full, '2027-02-23'), { paidFor: 8, left: 1, balance: 200, owed: 0 })
   assert.deepEqual(quoteProgress(full, '2027-03-01'), { paidFor: 8, left: 0, balance: 0, owed: 0 })
 })
+
+import { quoteInvoices, invoiceQuotes } from './quotes.js'
+
+test('an approved quote and the invoices it pays find each other', () => {
+  const jan = { id: 'i1', studentId: 's1', year: 2027, month: 0, invoiceNumber: '2703' }
+  const feb = { id: 'i2', studentId: 's1', year: 2027, month: 1, invoiceNumber: '2711' }
+  const other = { id: 'i3', studentId: 's2', year: 2027, month: 0, invoiceNumber: '2702' }
+  const janQ = { id: 'q1', number: 'Q2611', studentId: 's1', status: 'accepted', from: '2027-01-01', to: '2027-01-31', createdAt: '1' }
+  const febDraft = { id: 'q2', number: 'Q2612', studentId: 's1', status: 'draft', from: '2027-02-01', to: '2027-02-28', createdAt: '2' }
+  assert.deepEqual(quoteInvoices(janQ, [feb, other, jan]).map((i) => i.invoiceNumber), ['2703'])
+  assert.deepEqual(quoteInvoices(febDraft, [feb]), [], 'not until it is approved')
+  assert.deepEqual(invoiceQuotes(jan, [janQ, febDraft]).map((x) => x.number), ['Q2611'])
+  assert.deepEqual(invoiceQuotes(feb, [janQ, febDraft]), [])
+  assert.deepEqual(invoiceQuotes(other, [janQ]), [])
+})

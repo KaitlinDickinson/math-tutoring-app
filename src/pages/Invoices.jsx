@@ -10,7 +10,7 @@ import {
   SYNCED_FIELDS, sameSynced, lockedInvoice, todayISO, MIN_PREPAID_LESSONS
 } from '../lib/helpers'
 import {
-  isPrepaid, prepaidAllocations, withPrepayment, autoPrepayment, prepaidBalance, PREPAID_ISSUE_DAY, autoQuoteMonth, monthQuoteRows
+  isPrepaid, prepaidAllocations, withPrepayment, autoPrepayment, prepaidBalance, PREPAID_ISSUE_DAY, autoQuoteMonth, monthQuoteRows, invoiceQuotes
 } from '../lib/quotes'
 import QuotesTab from '../components/quotes/QuotesTab'
 import InvoiceView from '../components/InvoiceView'
@@ -318,6 +318,15 @@ export default function Invoices() {
       .catch((err) => { creating.current.delete(k); throw err })
   }
 
+  // ?open=<invoice id> (from a quote's invoice number) opens that invoice.
+  const openInvoiceId = section === 'invoices' ? params.get('open') : null
+  useEffect(() => {
+    if (!openInvoiceId || !invoices) return
+    const target = invoices.find((x) => x.id === openInvoiceId)
+    if (target) setViewing(target)
+    navigate('/admin/billing/invoices', { replace: true })
+  }, [openInvoiceId, invoices]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Always show the live saved copy, so the open invoice updates with syncs.
   const liveViewing = viewing && (invoices || []).find((inv) => inv.id === viewing.id)
 
@@ -348,6 +357,8 @@ export default function Invoices() {
           settings={settings}
           startNew={startNew}
           onStarted={() => navigate('/admin/billing/quotes', { replace: true })}
+          openQuoteId={section === 'quotes' ? params.get('open') : null}
+          onOpened={() => navigate('/admin/billing/quotes', { replace: true })}
         />
       </>
     )
@@ -378,10 +389,11 @@ export default function Invoices() {
   const isThisMonth = cursor.year === today.getFullYear() && cursor.month === today.getMonth()
   const openEditor = (studentId, year, month) => { setViewing(null); setEditing({ studentId, year, month }) }
   const dueDay = settings.billing?.dueDay
+  const openQuote = (x) => navigate(`/admin/billing/quotes?open=${x.id}`)
   // Paid so far towards the invoices on the Outstanding tab (part payments, and the ones paid in advance).
   const paidOnPage = [...outstanding.list, ...paidAhead].reduce((sum, inv) => sum + Math.min(totalPaid(inv), inv.total), 0)
   const row = (inv, showMonth) => (
-    <InvoiceRow key={inv.id} invoice={inv} showMonth={showMonth} dueDay={dueDay} onOpen={() => setViewing(inv)} onMarkPaid={() => setMarkingPaid(inv)} />
+    <InvoiceRow key={inv.id} invoice={inv} showMonth={showMonth} dueDay={dueDay} quotes={invoiceQuotes(inv, quotes)} onOpenQuote={openQuote} onOpen={() => setViewing(inv)} onMarkPaid={() => setMarkingPaid(inv)} />
   )
 
   return (
@@ -447,17 +459,17 @@ export default function Invoices() {
           <div className="table-scroll">
             <table className="ledger invoice-ledger">
               <thead>
-                <tr><th>No.</th><th>Student</th><th>Month</th><th>Lessons</th><th className="num">Amount owed</th><th className="num">Prepaid</th><th className="num">Outstanding</th><th>Status</th><th /></tr>
+                <tr><th>No.</th><th>Quote</th><th>Student</th><th>Month</th><th>Lessons</th><th className="num">Amount owed</th><th className="num">Prepaid</th><th className="num">Outstanding</th><th>Status</th><th /></tr>
               </thead>
               <tbody>
                 {outstanding.list.map((inv) => row(inv, true))}
                 {outstanding.list.length === 0 && (
-                  <tr><td colSpan={9}><div className="empty-state">
+                  <tr><td colSpan={10}><div className="empty-state">
                     {q ? `No outstanding invoices for "${query.trim()}".` : 'Nobody owes anything right now.'}
                   </div></td></tr>
                 )}
                 {paidAhead.length > 0 && (
-                  <tr className="table-section"><td colSpan={9}>Paid in advance <span className="muted">· next month's invoices that are already paid</span></td></tr>
+                  <tr className="table-section"><td colSpan={10}>Paid in advance <span className="muted">· next month's invoices that are already paid</span></td></tr>
                 )}
                 {paidAhead.map((inv) => row(inv, true))}
               </tbody>
@@ -469,13 +481,14 @@ export default function Invoices() {
           <div className="table-scroll">
             <table className="ledger invoice-ledger">
               <thead>
-                <tr><th>No.</th><th>Student</th><th>Lessons</th><th className="num">Amount owed</th><th className="num">Prepaid</th><th className="num">Outstanding</th><th>Status</th><th /></tr>
+                <tr><th>No.</th><th>Quote</th><th>Student</th><th>Lessons</th><th className="num">Amount owed</th><th className="num">Prepaid</th><th className="num">Outstanding</th><th>Status</th><th /></tr>
               </thead>
               <tbody>
                 {monthRows.map(({ student, invoice, preview }) => (
                   invoice ? row(invoice, false) : (
                     <tr key={student.id} className="invoice-row invoice-row-empty" onClick={() => openEditor(student.id, cursor.year, cursor.month)}>
                       <td className="inv-no">—</td>
+                      <td className="muted">—</td>
                       <td>{preview.studentName}</td>
                       <td><Lessons inv={preview} /></td>
                       <td className="num">—</td>
@@ -489,7 +502,7 @@ export default function Invoices() {
                   )
                 ))}
                 {monthRows.length === 0 && (
-                  <tr><td colSpan={8}><div className="empty-state">
+                  <tr><td colSpan={9}><div className="empty-state">
                     {q
                       ? `No invoices for "${query.trim()}" in ${monthLabel(cursor.year, cursor.month)}.`
                       : `No lessons in ${monthLabel(cursor.year, cursor.month)}.`}
@@ -499,7 +512,7 @@ export default function Invoices() {
               {monthTotals.billed > 0 && (
                 <tfoot>
                   <tr>
-                    <td colSpan={3}>Total for {monthLabel(cursor.year, cursor.month)}</td>
+                    <td colSpan={4}>Total for {monthLabel(cursor.year, cursor.month)}</td>
                     <td className="num">{formatCurrency(monthTotals.billed)}</td>
                     <td className="num">{formatCurrency(monthTotals.prepaid)}</td>
                     <td className={monthTotals.unpaid > 0 ? 'num status-owed' : 'num'}>{formatCurrency(monthTotals.unpaid)}</td>
@@ -617,7 +630,7 @@ function invoiceStatus(invoice, dueDay) {
 
 // One line per invoice. The whole row opens it (Edit and Payments are in
 // there); unpaid ones also get Mark paid right on the row.
-function InvoiceRow({ invoice, showMonth, dueDay, onOpen, onMarkPaid }) {
+function InvoiceRow({ invoice, showMonth, dueDay, quotes = [], onOpenQuote, onOpen, onMarkPaid }) {
   const paid = invoice.status === 'paid'
   const status = invoiceStatus(invoice, dueDay)
   const prepaid = autoPrepayment(invoice)
@@ -626,6 +639,11 @@ function InvoiceRow({ invoice, showMonth, dueDay, onOpen, onMarkPaid }) {
   return (
     <tr className="invoice-row" onClick={onOpen}>
       <td className="inv-no">{invoice.invoiceNumber || '—'}</td>
+      <td>
+        {quotes.length
+          ? quotes.map((x) => <div key={x.id}><button type="button" className="row-link quote-link" title="Open this quote" onClick={stop(() => onOpenQuote(x))}>{x.number}</button></div>)
+          : <span className="muted">—</span>}
+      </td>
       <td>
         <button type="button" className="row-link" onClick={stop(onOpen)}>{invoice.studentName}</button>
         {invoice.prepaid && <span className="row-tag">Prepaid</span>}

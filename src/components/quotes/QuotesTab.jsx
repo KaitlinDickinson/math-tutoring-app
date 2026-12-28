@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import QuoteEditor from './QuoteEditor'
 import QuoteView from './QuoteView'
 import AcceptQuoteModal, { QuotePaymentsModal } from './AcceptQuoteModal'
 import PrepareQuotesModal from './PrepareQuotesModal'
 import { updateQuote } from '../../lib/db'
 import { formatCurrency, formatDate, todayISO, monthLabel } from '../../lib/helpers'
-import { quoteState, quoteProgress, lessonsLeftNote, monthPeriod, monthQuoteRows } from '../../lib/quotes'
+import { quoteState, quoteProgress, quoteInvoices, lessonsLeftNote, monthPeriod, monthQuoteRows } from '../../lib/quotes'
 
 const FILTERS = [
   { key: 'all', label: 'All quotes' },
@@ -16,7 +17,8 @@ const FILTERS = [
 // Billing > Quotes: every quote with where its money is (lessons paid for,
 // prepaid balance remaining, still owed), and the quote editor. `startNew` ({ studentId, mode }) opens a new
 // quote straight away, e.g. from the Students page or a registration.
-export default function QuotesTab({ quotes, students, bookings, invoices, settings, startNew, onStarted }) {
+export default function QuotesTab({ quotes, students, bookings, invoices, settings, startNew, onStarted, openQuoteId, onOpened }) {
+  const navigate = useNavigate()
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
   const [month, setMonth] = useState('all') // 'all' or 'yyyy-MM'
@@ -31,6 +33,13 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
   const nextMonth = useMemo(() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + 1); return monthPeriod(d.getFullYear(), d.getMonth()) }, [])
   const toPrepare = useMemo(() => monthQuoteRows({ students, bookings, quotes, settings, period: nextMonth, today: todayISO() }).filter((r) => r.draft && r.prepaid).length,
     [students, bookings, quotes, settings, nextMonth])
+
+  // ?open=<quote id> (from an invoice's quote number) opens that quote.
+  useEffect(() => {
+    if (!openQuoteId) return
+    setViewingId(openQuoteId)
+    onOpened?.()
+  }, [openQuoteId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!startNew) return
@@ -60,15 +69,6 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
     .filter((x) => !q || (x.studentName || '').toLowerCase().includes(q) || (x.number || '').toLowerCase().includes(q))
     .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')), [quotes, filter, q, month]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The invoices an approved quote pays: the student's invoices for the months it covers.
-  const invoicesFor = (x) => {
-    if (!x.studentId || !x.from || !x.to) return []
-    const first = Number(x.from.slice(0, 4)) * 12 + Number(x.from.slice(5, 7)) - 1
-    const last = Number(x.to.slice(0, 4)) * 12 + Number(x.to.slice(5, 7)) - 1
-    return invoices.filter((inv) => inv.studentId === x.studentId && inv.year * 12 + inv.month >= first && inv.year * 12 + inv.month <= last)
-      .sort((a, b) => (a.year - b.year) || (a.month - b.month))
-  }
-  const showInvoices = filter === 'approved'
   const today = todayISO()
 
   // Drafts made automatically on the 20th that haven't been sent yet.
@@ -113,7 +113,7 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
       <div className="panel" data-tour="quotes-table">
         <div className="table-scroll">
           <table className="ledger invoice-table">
-            <thead><tr><th>Quote no.</th><th>Student</th><th>Period</th><th>Lessons</th><th>Total</th><th>Lessons paid for</th><th>Prepaid balance remaining</th><th>Still owed</th>{showInvoices && <th>Invoice no.</th>}<th>Status</th><th /></tr></thead>
+            <thead><tr><th>Quote no.</th><th>Student</th><th>Period</th><th>Lessons</th><th>Total</th><th>Lessons paid for</th><th>Prepaid balance remaining</th><th>Still owed</th><th>Invoice no.</th><th>Status</th><th /></tr></thead>
             <tbody>
               {list.map((x) => {
                 const st = quoteState(x)
@@ -137,13 +137,17 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
                     </td>
                     <td>{pr.balance > 0 ? formatCurrency(pr.balance) : <span className="muted">{formatCurrency(0)}</span>}</td>
                     <td>{pr.owed > 0 && st.key !== 'draft' ? <span className="overdue">{formatCurrency(pr.owed)}</span> : <span className="muted">{st.key === 'draft' ? 'Not sent yet' : 'Nothing'}</span>}</td>
-                    {showInvoices && (
-                      <td>
-                        {invoicesFor(x).length
-                          ? invoicesFor(x).map((inv) => <div key={inv.id}>{inv.invoiceNumber || '—'} <span className="muted">· {formatDate(`${inv.year}-${String(inv.month + 1).padStart(2, '0')}-01`, 'MMM')}</span></div>)
+                    <td onClick={(e) => e.stopPropagation()}>
+                      {x.status !== 'accepted' ? <span className="muted">—</span>
+                        : quoteInvoices(x, invoices).length
+                          ? quoteInvoices(x, invoices).map((inv) => (
+                            <div key={inv.id}>
+                              <button type="button" className="row-link" title="Open this invoice" onClick={() => navigate(`/admin/billing/invoices?open=${inv.id}`)}>{inv.invoiceNumber || 'Invoice'}</button>
+                              <span className="muted"> · {formatDate(`${inv.year}-${String(inv.month + 1).padStart(2, '0')}-01`, 'MMM')}</span>
+                            </div>
+                          ))
                           : <span className="muted">Not made yet</span>}
-                      </td>
-                    )}
+                    </td>
                     <td><span className={`badge ${st.badge}`} title={st.hint}><span className="badge-dot" />{st.label}</span>
                       {expired && <div className="walkin-note">Past its valid date</div>}
                     </td>
@@ -157,7 +161,7 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
                 )
               })}
               {list.length === 0 && (
-                <tr><td colSpan={showInvoices ? 11 : 10}><div className="empty-state">
+                <tr><td colSpan={11}><div className="empty-state">
                   {q ? `No quotes match "${query.trim()}"${monthName ? ` in ${monthName}` : ''}.`
                     : filter === 'approved' ? `No approved quotes${monthName ? ` for ${monthName}` : ' yet'}.`
                       : filter === 'outstanding' ? `Every quote${monthName ? ` for ${monthName}` : ''} has been paid.`

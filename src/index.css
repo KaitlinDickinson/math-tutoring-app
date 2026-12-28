@@ -736,6 +736,7 @@ table.invoice-ledger td:nth-child(2) { white-space: normal; }
 table.invoice-ledger .num { text-align: right; font-variant-numeric: tabular-nums; }
 table.invoice-ledger th.num { text-align: right; }
 table.invoice-ledger td.inv-no { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.quote-link { font-weight: 600; color: var(--accent); }
 .row-tag { margin-left: 8px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #3a5a9c; }
 .walkin-flag { color: var(--amber); font-weight: 600; }
 .status-text { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 600; }
