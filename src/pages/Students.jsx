@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { listenStudents, addStudent, updateStudent, deleteStudent, bulkUpdateStudents, listenSettings, saveSettings, listenRegistrations, listenRegistrationForms, listenPublicRegistration } from '../lib/db'
 import { rolloverUpdates } from '../lib/registration'
 import { formatCurrency, exportStudentsCSV, billingPlanLabel } from '../lib/helpers'
+import StudentSummary from '../components/StudentSummary'
 import Modal from '../components/Modal'
 import StudentForm from '../components/StudentForm'
 import StudentGroups from '../components/StudentGroups'
@@ -24,10 +25,10 @@ const DEFAULT_COLUMN_ORDER = ['firstName', 'lastName', 'grade', 'studentContact'
 
 const isRegistered = (s, year) => (s.registeredYears || []).includes(year)
 
-function renderCell(key, s, regYear) {
+function renderCell(key, s, regYear, onOpen) {
   switch (key) {
-    case 'firstName': return <strong>{s.firstName}</strong>
-    case 'lastName': return <strong>{s.lastName}</strong>
+    case 'firstName': return <button type="button" className="row-link" onClick={() => onOpen(s)}>{s.firstName}</button>
+    case 'lastName': return <button type="button" className="row-link" onClick={() => onOpen(s)}>{s.lastName}</button>
     case 'grade': return <>
       {s.grade !== undefined && s.grade !== null && s.grade !== '' ? s.grade : <span className="muted">—</span>}
       {s.pendingGrade && <span className="pending-grade">Gr {s.pendingGrade.grade} from {s.pendingGrade.year}</span>}
@@ -60,6 +61,7 @@ export default function Students() {
   const [statusFilter, setStatusFilter] = useState('active') // active | archived | all
   const [regFilter, setRegFilter] = useState('all') // all | registered | not
   const [detailsFor, setDetailsFor] = useState(null)
+  const [summaryFor, setSummaryFor] = useState(null)
   const [confirmBulkArchive, setConfirmBulkArchive] = useState(false)
   const [linkCopied, setLinkCopied] = useState(false)
   // The tab lives in the address (/admin/students or /admin/students/groups)
@@ -267,7 +269,7 @@ export default function Students() {
             <tbody>
               {sorted.map((s) => (
                 <tr key={s.id} className={s.archived ? 'row-archived' : ''}>
-                  {columnOrder.map((key) => <td key={key}>{renderCell(key, s, regYear)}</td>)}
+                  {columnOrder.map((key) => <td key={key}>{renderCell(key, s, regYear, setSummaryFor)}</td>)}
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <button className="btn btn-outline btn-sm" onClick={() => setModal(s)}>Edit</button>{' '}
                     {!s.archived && <><button className="btn btn-outline btn-sm" onClick={() => navigate(`/admin/billing/quotes?new=${s.id}`)} title="Make a quote for this student">Quote</button>{' '}</>}
@@ -328,6 +330,14 @@ export default function Students() {
             ))}
           </div>
         </Modal>
+      )}
+
+      {summaryFor && (
+        <StudentSummary
+          student={students.find((x) => x.id === summaryFor.id) || summaryFor}
+          onEdit={(st) => setModal(st)}
+          onClose={() => setSummaryFor(null)}
+        />
       )}
 
       {detailsFor && (
