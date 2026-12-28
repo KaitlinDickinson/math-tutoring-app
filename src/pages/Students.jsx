@@ -25,9 +25,9 @@ const DEFAULT_COLUMN_ORDER = ['firstName', 'lastName', 'grade', 'studentContact'
 
 const isRegistered = (s, year) => (s.registeredYears || []).includes(year)
 
-function renderCell(key, s, regYear, onOpen) {
+function renderCell(key, s, regYear, onOpen, first) {
   switch (key) {
-    case 'firstName': return <button type="button" className="row-link" onClick={() => onOpen(s)}>{s.firstName}</button>
+    case 'firstName': return <button type="button" className="row-link" data-tour={first ? 'student-name' : undefined} onClick={() => onOpen(s)}>{s.firstName}</button>
     case 'lastName': return <button type="button" className="row-link" onClick={() => onOpen(s)}>{s.lastName}</button>
     case 'grade': return <>
       {s.grade !== undefined && s.grade !== null && s.grade !== '' ? s.grade : <span className="muted">—</span>}
@@ -210,7 +210,7 @@ export default function Students() {
 
       <div className="tab-bar" role="tablist">
         {[{ key: 'students', label: 'Students' }, { key: 'registrations', label: 'Registrations', count: newCount }, { key: 'groups', label: 'Groups' }].map((t) => (
-          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={tab === t.key ? 'active' : ''} onClick={() => setTab(t.key)}>
+          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} data-tour={`tab-${t.key}`} className={tab === t.key ? 'active' : ''} onClick={() => setTab(t.key)}>
             {t.label}{t.count > 0 && <span className="nav-count">{t.count}</span>}
           </button>
         ))}
@@ -267,12 +267,12 @@ export default function Students() {
               </tr>
             </thead>
             <tbody>
-              {sorted.map((s) => (
+              {sorted.map((s, rowIndex) => (
                 <tr key={s.id} className={s.archived ? 'row-archived' : ''}>
-                  {columnOrder.map((key) => <td key={key}>{renderCell(key, s, regYear, setSummaryFor)}</td>)}
+                  {columnOrder.map((key) => <td key={key}>{renderCell(key, s, regYear, setSummaryFor, rowIndex === 0)}</td>)}
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    <button className="btn btn-outline btn-sm" onClick={() => setModal(s)}>Edit</button>{' '}
-                    {!s.archived && <><button className="btn btn-outline btn-sm" onClick={() => navigate(`/admin/billing/quotes?new=${s.id}`)} title="Make a quote for this student">Quote</button>{' '}</>}
+                    <button className="btn btn-outline btn-sm" data-tour={rowIndex === 0 ? 'student-edit' : undefined} onClick={() => setModal(s)}>Edit</button>{' '}
+                    {!s.archived && <><button className="btn btn-outline btn-sm" data-tour={rowIndex === 0 ? 'student-quote' : undefined} onClick={() => navigate(`/admin/billing/quotes?new=${s.id}`)} title="Make a quote for this student">Quote</button>{' '}</>}
                     {(s.registrationIds || []).length > 0 && <><button className="btn btn-outline btn-sm" onClick={() => setDetailsFor(s)}>Registration</button>{' '}</>}
                     <button className="btn btn-outline btn-sm" onClick={() => setArchived(s, !s.archived)}>{s.archived ? 'Unarchive' : 'Archive'}</button>{' '}
                     <button className="btn btn-danger btn-sm" onClick={() => setConfirmDelete(s)}>Delete</button>

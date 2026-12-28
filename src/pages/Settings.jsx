@@ -55,6 +55,7 @@ export default function Settings() {
             type="button"
             role="tab"
             aria-selected={tab === t.key}
+            data-tour={`tab-${t.key}`}
             className={tab === t.key ? 'active' : ''}
             onClick={() => switchTab(t.key)}
           >

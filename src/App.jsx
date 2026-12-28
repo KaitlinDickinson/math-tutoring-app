@@ -11,6 +11,7 @@ import Attendance from './pages/Attendance'
 import Invoices from './pages/Invoices'
 import Settings from './pages/Settings'
 import Register from './pages/Register'
+import Tour, { TourInvite, tourSeen, markTourSeen } from './components/Tour'
 import './components/registration/registration.css'
 
 function useAuthUser() {
@@ -59,6 +60,9 @@ function AdminLayout({ children }) {
   const access = useAdminAccess(user)
   const navigate = useNavigate()
   const [navOpen, setNavOpen] = useState(false)
+  // The guided tour of the 2027 changes: offered once, then from the menu.
+  const [touring, setTouring] = useState(false)
+  const [invite, setInvite] = useState(() => !tourSeen())
   const newRegistrations = useNewRegistrationCount(!!user && access === true)
   const openQuotes = useOpenQuoteCount(!!user && access === true)
 
@@ -109,6 +113,9 @@ function AdminLayout({ children }) {
           <NavItems links={links} />
         </nav>
         <div className="sidebar-footer">
+          <button type="button" className="tour-button" data-tour="tour-button" onClick={() => { setInvite(false); setTouring(true) }}>
+            <span aria-hidden="true">?</span> Take a tour
+          </button>
           <button className="btn btn-outline btn-block" style={{ color: '#dbe1ee', borderColor: 'rgba(255,255,255,0.25)' }} onClick={handleLogout}>
             Log out
           </button>
@@ -122,10 +129,18 @@ function AdminLayout({ children }) {
         </div>
         <div className={`mobile-nav ${navOpen ? 'open' : ''}`}>
           <NavItems links={links} onNavigate={() => setNavOpen(false)} />
+          <a href="#" onClick={(e) => { e.preventDefault(); setNavOpen(false); setInvite(false); setTouring(true) }}>Take a tour</a>
           <a href="#" onClick={handleLogout}>Log out</a>
         </div>
         <main className="main-content">{children}</main>
       </div>
+      {touring && <Tour onClose={() => setTouring(false)} />}
+      {invite && !touring && (
+        <TourInvite
+          onStart={() => { setInvite(false); setTouring(true) }}
+          onDismiss={() => { markTourSeen(); setInvite(false) }}
+        />
+      )}
     </div>
   )
 }
@@ -137,7 +152,7 @@ function NavItems({ links, onNavigate }) {
   const { pathname } = useLocation()
   return links.map((l) => (
     l.children ? (
-      <div key={l.to} className="nav-section">
+      <div key={l.to} className="nav-section" data-tour={`nav-${l.label.toLowerCase()}`}>
         <NavLink to={l.children[0].to} end={false} className={() => (pathname.startsWith(l.to) ? 'section-active' : '')} onClick={onNavigate}>
           {l.label}{l.count > 0 && <span className="nav-count" aria-label={`${l.count} waiting`}>{l.count}</span>}
         </NavLink>

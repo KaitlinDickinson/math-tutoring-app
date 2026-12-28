@@ -60,13 +60,13 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
             <span className="search-icon">🔍</span>
             <input placeholder="Search student or quote no.…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search quotes" />
           </div>
-          <button className="btn btn-accent" onClick={() => setEditing({ initial: {} })}>+ New quote</button>
+          <button className="btn btn-accent" data-tour="new-quote" onClick={() => setEditing({ initial: {} })}>+ New quote</button>
         </div>
       </div>
 
       {message && <div className="settings-message ok" style={{ margin: '0 0 12px' }}>{message}</div>}
 
-      <div className="panel" style={{ marginBottom: 22 }}>
+      <div className="panel" style={{ marginBottom: 22 }} data-tour="quotes-table">
         <div className="table-scroll">
           <table className="ledger invoice-table">
             <thead><tr><th>Quote no.</th><th>Student</th><th>Period</th><th>Lessons</th><th>Total</th><th>Status</th><th /></tr></thead>
@@ -107,7 +107,7 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
         </div>
       </div>
 
-      <h3 style={{ marginBottom: 4 }}>Prepaid students{lowCount > 0 && <span className="tab-count">{lowCount} need{lowCount === 1 ? 's' : ''} attention</span>}</h3>
+      <h3 style={{ marginBottom: 4 }} data-tour="prepaid-students">Prepaid students{lowCount > 0 && <span className="tab-count">{lowCount} need{lowCount === 1 ? 's' : ''} attention</span>}</h3>
       <p className="muted" style={{ marginTop: 0 }}>Lessons each prepaid student has paid for that haven't happened yet. Send a top-up quote when it runs low.</p>
       <div className="panel">
         <div className="table-scroll">

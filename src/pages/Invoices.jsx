@@ -399,7 +399,7 @@ export default function Invoices() {
             )}
           </div>
 
-          <div className="panel">
+          <div className="panel" data-tour="invoices-table">
             <div className="table-scroll">
               <table className="ledger invoice-table">
                 <thead>
@@ -445,7 +445,7 @@ export default function Invoices() {
             <div className="stat-box"><div className="stat-label">Still owed</div><div className="stat-value">{formatCurrency(monthTotals.unpaid)}</div></div>
           </div>
 
-          <div className="panel">
+          <div className="panel" data-tour="invoices-table">
             <div className="table-scroll">
               <table className="ledger invoice-table">
                 <thead>

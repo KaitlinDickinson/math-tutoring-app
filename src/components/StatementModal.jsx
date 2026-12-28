@@ -201,7 +201,7 @@ export default function StatementModal({ students, invoices, quotes = [], sessio
 
   if (asPage) {
     return (
-      <div className="panel statement-page">
+      <div className="panel statement-page" data-tour="statements">
         <div className="panel-body">{body}</div>
         {footer && <div className="modal-footer">{footer}</div>}
       </div>
