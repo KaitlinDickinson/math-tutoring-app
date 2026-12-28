@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { listenInvoices, listenSessions, listenBookings } from '../../lib/db'
 import { studentFromAnswers, pricingFromAnswers, findMatches, studentPatch } from '../../lib/registration'
 import { approveRegistration, feeInvoiceCheck } from '../../lib/approveRegistration'
@@ -25,7 +26,10 @@ function monthChoices() {
  * existing one, and put the registration fee on an invoice, paid or not yet.
  */
 export default function ApproveModal({ registration, students, defaultRate, onClose, onDone }) {
+  const navigate = useNavigate()
   const form = registration.form
+  // Online or in person, from the lesson option they chose, for the quote.
+  const lessonMode = /online/i.test(String(registration.answers?.lessons ?? '')) ? 'online' : 'inPerson'
   const fromForm = useMemo(() => studentFromAnswers(form, registration.answers), [form, registration])
   const pricing = useMemo(() => pricingFromAnswers(form, registration.answers), [form, registration])
   const matches = useMemo(() => findMatches(fromForm, students), [fromForm, students])
@@ -98,12 +102,12 @@ export default function ApproveModal({ registration, students, defaultRate, onCl
     return [...students].sort((a, b) => (matchedIds.has(b.id) - matchedIds.has(a.id)) || fullName(a).localeCompare(fullName(b)))
   }, [students, matches])
 
-  const save = async () => {
+  const save = async (andQuote = false) => {
     setError('')
     if (mode === 'update' && !target) { setError('Choose which student to update.'); return }
     setSaving(true)
     try {
-      await approveRegistration({
+      const result = await approveRegistration({
         registration,
         studentId: target?.id || null,
         existingStudent: target,
@@ -121,6 +125,10 @@ export default function ApproveModal({ registration, students, defaultRate, onCl
         bookings,
         usedNumbers: new Set(invoices.map((inv) => inv.invoiceNumber).filter(Boolean))
       })
+      if (andQuote) {
+        navigate(`/admin/billing/quotes?new=${result.studentId}&mode=${lessonMode}`)
+        return
+      }
       onDone(`${fields.firstName} ${fields.lastName} ${mode === 'update' ? 'updated' : 'added as a student'}${feeNum > 0 ? `, with the ${formatCurrency(feeNum)} fee on ${monthLabel(fy, fm)}’s invoice${paid ? ' (payment recorded)' : ''}` : ''}.`)
     } catch (err) {
       setError(err.message || String(err))
@@ -136,8 +144,11 @@ export default function ApproveModal({ registration, students, defaultRate, onCl
       footer={<>
         {error && <span className="rb-warn" style={{ flexBasis: '100%' }}>{error}</span>}
         <button className="btn btn-outline" onClick={onClose}>Cancel</button>
-        <button className="btn btn-accent" onClick={save} disabled={saving || !loaded || !!invoiceCheck.error || missingCore}>
+        <button className="btn btn-outline" onClick={() => save(false)} disabled={saving || !loaded || !!invoiceCheck.error || missingCore}>
           {saving ? 'Saving…' : 'Approve and save'}
+        </button>
+        <button className="btn btn-accent" onClick={() => save(true)} disabled={saving || !loaded || !!invoiceCheck.error || missingCore} title="Approve, then make their quote with these details filled in">
+          Approve &amp; make quote
         </button>
       </>}
     >

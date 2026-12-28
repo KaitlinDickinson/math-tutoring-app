@@ -3,6 +3,7 @@ import {
 } from 'firebase/firestore'
 import { db } from '../firebase'
 import { formatInvoiceNumber, firstInvoiceSeq } from './helpers'
+import { formatQuoteNumber } from './quotes'
 function liveCollection(name, order) {
   return (callback, onError) => {
     const q = order ? query(collection(db, name), orderBy(order)) : collection(db, name)
@@ -113,6 +114,47 @@ export const setInvoiceNumber = (id, number) =>
   updateDoc(doc(db, 'invoices', id), { invoiceNumber: number || deleteField() })
 export const updateInvoice = (id, data) => updateDoc(doc(db, 'invoices', id), data)
 export const deleteInvoice = (id) => deleteDoc(doc(db, 'invoices', id))
+
+// ---------- Quotes ----------
+// Numbered Q2701, Q2702 … by the year they're made, counted in
+// settings/quoteCounter ({ y2027: 2 }) inside a transaction like invoices.
+export const listenQuotes = liveCollection('quotes')
+const quoteCounterDoc = doc(db, 'settings', 'quoteCounter')
+export const addNumberedQuote = (data) => runTransaction(db, async (tx) => {
+  const year = new Date().getFullYear()
+  const snap = await tx.get(quoteCounterDoc)
+  const seq = ((snap.exists() && snap.data()[counterField(year)]) || 0) + 1
+  const ref = doc(collection(db, 'quotes'))
+  tx.set(quoteCounterDoc, { [counterField(year)]: seq }, { merge: true })
+  tx.set(ref, { ...data, number: formatQuoteNumber(year, seq), year })
+  return ref.id
+})
+export const updateQuote = (id, data) => updateDoc(doc(db, 'quotes', id), data)
+export const deleteQuote = (id) => deleteDoc(doc(db, 'quotes', id))
+
+/**
+ * Accepting a quote in one go: new bookings, students added to existing
+ * bookings, the student's billing plan, and the quote itself.
+ * `newBookings`: booking data; `joins`: [{ bookingId, studentId, rate }].
+ */
+export async function acceptQuote({ quoteId, quotePatch, studentId, studentPatch, newBookings, joins }) {
+  const batch = writeBatch(db)
+  const bookingIds = []
+  newBookings.forEach((b) => {
+    const ref = doc(collection(db, 'bookings'))
+    bookingIds.push(ref.id)
+    batch.set(ref, b)
+  })
+  joins.forEach((j) => {
+    const patch = { studentIds: arrayUnion(j.studentId) }
+    if (j.rate != null) patch[`ratesOverride.${j.studentId}`] = j.rate
+    batch.update(doc(db, 'bookings', j.bookingId), patch)
+    bookingIds.push(j.bookingId)
+  })
+  if (studentPatch && Object.keys(studentPatch).length) batch.update(doc(db, 'students', studentId), studentPatch)
+  batch.update(doc(db, 'quotes', quoteId), { ...quotePatch, bookingIds })
+  await batch.commit()
+}
 
 // ---------- Settings (single doc: settings/general) ----------
 export const listenSettings = (callback) => {

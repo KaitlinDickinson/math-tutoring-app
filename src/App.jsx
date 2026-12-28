@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, NavLink, useNavigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { onAuthStateChanged, signOut } from 'firebase/auth'
 import { auth } from './firebase'
-import { ensureAdminAccess, listenRegistrations } from './lib/db'
+import { ensureAdminAccess, listenRegistrations, listenQuotes } from './lib/db'
 import Kiosk from './pages/Kiosk'
 import AdminLogin from './pages/AdminLogin'
 import Students from './pages/Students'
@@ -44,12 +44,23 @@ function useNewRegistrationCount(enabled) {
   return count
 }
 
+// Quotes sent to parents that haven't been answered yet, for the menu badge.
+function useOpenQuoteCount(enabled) {
+  const [count, setCount] = useState(0)
+  useEffect(() => {
+    if (!enabled) return
+    return listenQuotes((list) => setCount(list.filter((q) => q.status === 'sent').length), () => setCount(0))
+  }, [enabled])
+  return count
+}
+
 function AdminLayout({ children }) {
   const user = useAuthUser()
   const access = useAdminAccess(user)
   const navigate = useNavigate()
   const [navOpen, setNavOpen] = useState(false)
   const newRegistrations = useNewRegistrationCount(!!user && access === true)
+  const openQuotes = useOpenQuoteCount(!!user && access === true)
 
   if (user === undefined) return <div className="empty-state">Loading…</div>
   if (!user) return <Navigate to="/admin/login" replace />
@@ -69,7 +80,16 @@ function AdminLayout({ children }) {
     },
     { to: '/admin/calendar', label: 'Calendar' },
     { to: '/admin/attendance', label: 'Attendance' },
-    { to: '/admin/invoices', label: 'Invoices' },
+    {
+      to: '/admin/billing',
+      label: 'Billing',
+      count: openQuotes,
+      children: [
+        { to: '/admin/billing/invoices', label: 'Invoices' },
+        { to: '/admin/billing/quotes', label: 'Quotes', count: openQuotes },
+        { to: '/admin/billing/statements', label: 'Statements' }
+      ]
+    },
     { to: '/admin/settings', label: 'Settings' }
   ]
 
@@ -114,11 +134,12 @@ function AdminLayout({ children }) {
 // The section heading stays lit while you're on any of its sub-pages, and the
 // sub-page you're on gets the full highlight.
 function NavItems({ links, onNavigate }) {
+  const { pathname } = useLocation()
   return links.map((l) => (
     l.children ? (
       <div key={l.to} className="nav-section">
-        <NavLink to={l.children[0].to} end={false} className={({ isActive }) => (isActive ? 'section-active' : '')} onClick={onNavigate}>
-          {l.label}{l.count > 0 && <span className="nav-count" aria-label={`${l.count} new`}>{l.count}</span>}
+        <NavLink to={l.children[0].to} end={false} className={() => (pathname.startsWith(l.to) ? 'section-active' : '')} onClick={onNavigate}>
+          {l.label}{l.count > 0 && <span className="nav-count" aria-label={`${l.count} waiting`}>{l.count}</span>}
         </NavLink>
         <div className="nav-sub">
           {l.children.map((c) => (
@@ -168,7 +189,11 @@ export default function App() {
         <Route path="/admin/students/groups" element={<AdminLayout><Students /></AdminLayout>} />
         <Route path="/admin/calendar" element={<AdminLayout><CalendarPage /></AdminLayout>} />
         <Route path="/admin/attendance" element={<AdminLayout><Attendance /></AdminLayout>} />
-        <Route path="/admin/invoices" element={<AdminLayout><Invoices /></AdminLayout>} />
+        <Route path="/admin/invoices" element={<Navigate to="/admin/billing/invoices" replace />} />
+        <Route path="/admin/billing" element={<Navigate to="/admin/billing/invoices" replace />} />
+        <Route path="/admin/billing/invoices" element={<AdminLayout><Invoices /></AdminLayout>} />
+        <Route path="/admin/billing/quotes" element={<AdminLayout><Invoices /></AdminLayout>} />
+        <Route path="/admin/billing/statements" element={<AdminLayout><Invoices /></AdminLayout>} />
         <Route path="/admin/settings" element={<AdminLayout><Settings /></AdminLayout>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

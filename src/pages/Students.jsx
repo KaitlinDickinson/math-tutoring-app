@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { listenStudents, addStudent, updateStudent, deleteStudent, bulkUpdateStudents, listenSettings, saveSettings, listenRegistrations, listenRegistrationForms, listenPublicRegistration } from '../lib/db'
 import { rolloverUpdates } from '../lib/registration'
-import { formatCurrency, exportStudentsCSV } from '../lib/helpers'
+import { formatCurrency, exportStudentsCSV, billingPlanLabel } from '../lib/helpers'
 import Modal from '../components/Modal'
 import StudentForm from '../components/StudentForm'
 import StudentGroups from '../components/StudentGroups'
@@ -35,7 +35,7 @@ function renderCell(key, s, regYear) {
     case 'registered': return isRegistered(s, regYear) ? <span className="badge badge-paid">Registered</span> : <span className="badge badge-unpaid">Not yet</span>
     case 'studentContact': return s.studentContact
     case 'accountable': return <>{s.accountable?.name} {s.accountable?.surname}<div className="muted">{s.accountable?.email}</div></>
-    case 'paymentMethod': return <>{s.paymentMethod} · {timingLabel(s.paymentTiming)}</>
+    case 'paymentMethod': return <>{s.paymentMethod} · {billingPlanLabel(s)}</>
     case 'hourlyRate': return `${formatCurrency(s.hourlyRate)}/hr`
     default: return null
   }
@@ -270,6 +270,7 @@ export default function Students() {
                   {columnOrder.map((key) => <td key={key}>{renderCell(key, s, regYear)}</td>)}
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <button className="btn btn-outline btn-sm" onClick={() => setModal(s)}>Edit</button>{' '}
+                    {!s.archived && <><button className="btn btn-outline btn-sm" onClick={() => navigate(`/admin/billing/quotes?new=${s.id}`)} title="Make a quote for this student">Quote</button>{' '}</>}
                     {(s.registrationIds || []).length > 0 && <><button className="btn btn-outline btn-sm" onClick={() => setDetailsFor(s)}>Registration</button>{' '}</>}
                     <button className="btn btn-outline btn-sm" onClick={() => setArchived(s, !s.archived)}>{s.archived ? 'Unarchive' : 'Archive'}</button>{' '}
                     <button className="btn btn-danger btn-sm" onClick={() => setConfirmDelete(s)}>Delete</button>
@@ -343,6 +344,3 @@ export default function Students() {
   )
 }
 
-function timingLabel(t) {
-  return { onDay: 'Pays on the day', startOfMonth: 'Pays start of month', endOfMonth: 'Pays end of month' }[t] || t
-}

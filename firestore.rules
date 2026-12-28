@@ -85,6 +85,11 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // Quotes for parents (and prepayments recorded on them): admins only.
+    match /quotes/{quoteId} {
+      allow read, write: if isAdmin();
+    }
+
     // Invoices and settings: admins only.
     match /invoices/{invoiceId} {
       allow read, write: if isAdmin();

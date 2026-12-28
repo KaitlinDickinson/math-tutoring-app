@@ -3,7 +3,7 @@ import Modal from './Modal'
 import StatementDocument from './StatementDocument'
 import { updateInvoice } from '../lib/db'
 import {
-  buildStatement, buildMonthlyInvoice, periodLabel, elementPdfBlob, downloadBlob, pdfPageSizePx, formatDate, todayISO
+  buildStatement, buildMonthlyInvoice, periodLabel, elementPdfBlob, downloadBlob, pdfPageSizePx, formatDate, todayISO, upfrontFrom
 } from '../lib/helpers'
 
 const fullName = (s) => `${s.firstName} ${s.lastName}`
@@ -15,10 +15,11 @@ const fromInput = (v) => ({ year: Number(v.slice(0, 4)), month: Number(v.slice(5
 // `invoices` are the saved invoices (one per student per month). "Bill booked
 // lessons up front" switches the same setting as the invoice editor on every
 // month from this one to the "To" month, so invoices and statement agree.
-export default function StatementModal({ students, invoices, sessions, bookings, settings, onCreateInvoice, onClose }) {
+// `asPage` shows it as the Billing > Statements page instead of a pop-up.
+export default function StatementModal({ students, invoices, quotes = [], sessions, bookings, settings, onCreateInvoice, onClose, asPage, initialStudentId }) {
   const today = new Date()
   const [query, setQuery] = useState('')
-  const [studentId, setStudentId] = useState(null)
+  const [studentId, setStudentId] = useState(initialStudentId || null)
   // Quick ranges, as yyyy-MM for the month boxes.
   const lastMonth = new Date(today.getFullYear(), today.getMonth() - 1, 1)
   const presets = [
@@ -45,8 +46,8 @@ export default function StatementModal({ students, invoices, sessions, bookings,
 
   const statement = useMemo(() => {
     if (!student || !validRange) return null
-    return buildStatement(invoices.filter((inv) => inv.studentId === student.id), from, to)
-  }, [student, invoices, fromValue, toValue]) // eslint-disable-line react-hooks/exhaustive-deps
+    return buildStatement(invoices.filter((inv) => inv.studentId === student.id), from, to, quotes.filter((q) => q.studentId === student.id))
+  }, [student, invoices, quotes, fromValue, toValue]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Months from this one to the "To" month: the ones up-front billing covers.
   const monthNo = (ym) => ym.year * 12 + ym.month
@@ -61,7 +62,7 @@ export default function StatementModal({ students, invoices, sessions, bookings,
   const bookedMonths = upfrontMonths.filter((m) =>
     buildMonthlyInvoice(student, sessions, bookings, m.year, m.month, { upcomingFrom: today_ }).bookedLines.length > 0
   )
-  const upfrontOn = bookedMonths.length > 0 && bookedMonths.every((m) => invoiceFor(m)?.upcomingFrom)
+  const upfrontOn = bookedMonths.length > 0 && bookedMonths.every((m) => upfrontFrom(student, invoiceFor(m), m.year, m.month))
   const [savingUpfront, setSavingUpfront] = useState(false)
   const lastUpfrontDay = upfrontMonths.length
     ? `${toInput(to)}-${pad(new Date(to.year, to.month + 1, 0).getDate())}`
@@ -74,13 +75,13 @@ export default function StatementModal({ students, invoices, sessions, bookings,
       await Promise.all(on
         ? bookedMonths.map((m) => {
           const inv = invoiceFor(m)
-          if (inv?.upcomingFrom) return null
+          if (upfrontFrom(student, inv, m.year, m.month)) return null
           const fields = { upcomingFrom: today_, removedBooked: inv?.removedBooked || [] }
           return inv ? updateInvoice(inv.id, fields) : onCreateInvoice(student, m.year, m.month, fields)
         })
         : upfrontMonths.map((m) => {
           const inv = invoiceFor(m)
-          return inv?.upcomingFrom ? updateInvoice(inv.id, { upcomingFrom: null, removedBooked: [] }) : null
+          return inv && upfrontFrom(student, inv, m.year, m.month) ? updateInvoice(inv.id, { upcomingFrom: null, removedBooked: [] }) : null
         }))
     } catch (err) {
       setError(`Couldn't update the invoices (${err.code || err.message}). Please try again.`)
@@ -100,15 +101,15 @@ export default function StatementModal({ students, invoices, sessions, bookings,
 
   const footer = student && (
     <>
-      <button type="button" className="btn btn-outline" onClick={onClose}>Close</button>
+      {!asPage && <button type="button" className="btn btn-outline" onClick={onClose}>Close</button>}
       <button type="button" className="btn btn-accent" onClick={download} disabled={!statement || making}>
         {making ? 'Creating PDF…' : 'Download PDF'}
       </button>
     </>
   )
 
-  return (
-    <Modal title={student ? `Statement — ${fullName(student)}` : 'Statement'} onClose={onClose} width={860} footer={footer}>
+  const body = (
+    <>
       {!student ? (
         <div className="statement-pick">
           <p className="muted" style={{ marginTop: 0 }}>Choose the student whose statement you need.</p>
@@ -195,6 +196,20 @@ export default function StatementModal({ students, invoices, sessions, bookings,
           )}
         </>
       )}
+    </>
+  )
+
+  if (asPage) {
+    return (
+      <div className="panel statement-page">
+        <div className="panel-body">{body}</div>
+        {footer && <div className="modal-footer">{footer}</div>}
+      </div>
+    )
+  }
+  return (
+    <Modal title={student ? `Statement — ${fullName(student)}` : 'Statement'} onClose={onClose} width={860} footer={footer}>
+      {body}
     </Modal>
   )
 }

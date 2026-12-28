@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { addSession, updateSession, deleteSession, updateInvoice } from '../lib/db'
-import { buildMonthlyInvoice, formatCurrency, formatDate, monthLabel, todayISO } from '../lib/helpers'
+import { buildMonthlyInvoice, formatCurrency, formatDate, monthLabel, todayISO, upfrontFrom, MIN_PREPAID_LESSONS } from '../lib/helpers'
+import { planLines, planSpec, specFromLines, isPrepaid } from '../lib/quotes'
 import Modal from './Modal'
 
 const pad = (n) => String(n).padStart(2, '0')
@@ -13,9 +14,9 @@ const newKey = () => `k${nextKey++}`
 // lessons, charges/discounts stored on the invoice, and whether booked
 // lessons are billed up front (each can be unticked). Nothing is written
 // until "Save changes", and Attendance shows the same edits.
-export default function InvoiceEditor({ student, year, month, invoice, sessions, bookings, onCreateInvoice, onClose }) {
+export default function InvoiceEditor({ student, year, month, invoice, sessions, bookings, buildOpts, onCreateInvoice, onClose }) {
   const base = useMemo(
-    () => buildMonthlyInvoice(student, sessions, bookings, year, month, invoice),
+    () => buildMonthlyInvoice(student, sessions, bookings, year, month, invoice, buildOpts),
     [] // built once when the editor opens, so live updates don't reset the form
 
   )
@@ -25,8 +26,10 @@ export default function InvoiceEditor({ student, year, month, invoice, sessions,
     ...li, hours: String(li.durationHours), rateInput: String(li.rate), billed: !li.notBilled, remove: false
   })))
   const [missed, setMissed] = useState(() => base.missedSessions.map((m) => ({ ...m, attend: false })))
-  const [billUpcoming, setBillUpcoming] = useState(!!invoice?.upcomingFrom)
-  const upcomingFrom = invoice?.upcomingFrom || todayISO()
+  const savedFrom = upfrontFrom(student, invoice, year, month)
+  const [billUpcoming, setBillUpcoming] = useState(!!savedFrom)
+  // Prepaid students are billed from the start of the month.
+  const upcomingFrom = savedFrom || (isPrepaid(student) ? `${year}-${pad(month + 1)}-01` : todayISO())
   // Every booked lesson without a sign-in from upcomingFrom, charged or not.
   const booked = useMemo(
     () => (billUpcoming ? buildMonthlyInvoice(student, sessions, bookings, year, month, { upcomingFrom }).bookedLines : []),
@@ -47,12 +50,15 @@ export default function InvoiceEditor({ student, year, month, invoice, sessions,
   const patchAdded = (key, patch) => setAdded((as) => as.map((a) => (a.key === key ? { ...a, ...patch } : a)))
   const patchExtra = (key, patch) => setExtras((xs) => xs.map((x) => (x.key === key ? { ...x, ...patch } : x)))
 
-  const total =
+  const lessonsTotal =
     lines.reduce((sum, l) => sum + (l.remove || !l.billed ? 0 : num(l.hours) * num(l.rateInput)), 0) +
     missedRows.reduce((sum, m) => sum + (m.attend ? m.durationHours * m.rate : 0), 0) +
     booked.reduce((sum, b) => sum + (removedBooked.has(b.bookedKey) ? 0 : b.durationHours * b.rate), 0) +
-    added.reduce((sum, a) => sum + num(a.hours) * num(a.rate), 0) +
-    extras.reduce((sum, x) => sum + num(x.amount), 0)
+    added.reduce((sum, a) => sum + num(a.hours) * num(a.rate), 0)
+  // Bursary and discount, worked out the same way the invoice will.
+  const plan = planLines(lessonsTotal, invoice?.planLines && invoice.status === 'paid' ? specFromLines(invoice.planLines) : planSpec(student))
+  const total = lessonsTotal + plan.reduce((sum, x) => sum + x.amount, 0) + extras.reduce((sum, x) => sum + num(x.amount), 0)
+  const minLessons = buildOpts?.minLessons ?? MIN_PREPAID_LESSONS
 
   const removing = lines.filter((l) => l.remove).length
 
@@ -161,6 +167,7 @@ export default function InvoiceEditor({ student, year, month, invoice, sessions,
           <span className="field-hint">
             Charges every lesson on the calendar from {formatDate(upcomingFrom > firstDay ? upcomingFrom : firstDay)} to {formatDate(lastDay)},
             whether or not they sign in. Untick a lesson below if they let you know in advance that they can't come.
+            {isPrepaid(student) && minLessons > 0 && ` Prepaid students are charged at least ${minLessons} lessons a month, so unticked lessons are charged again below that.`}
           </span>
         </span>
       </label>}
@@ -264,6 +271,15 @@ export default function InvoiceEditor({ student, year, month, invoice, sessions,
                 <td className="editor-actions">
                   <button type="button" className="btn-link" onClick={() => setExtras((xs) => xs.filter((y) => y.key !== x.key))}>Remove</button>
                 </td>
+              </tr>
+            ))}
+
+            {plan.map((x) => (
+              <tr key={x.kind} className="muted">
+                <td>Automatic</td>
+                <td colSpan={3}>{x.label} <span className="field-hint">from the student's billing plan</span></td>
+                <td>{formatCurrency(x.amount)}</td>
+                <td />
               </tr>
             ))}
 

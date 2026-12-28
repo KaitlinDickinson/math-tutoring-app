@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import InvoiceDocument from './InvoiceDocument'
 import { setInvoiceNumber, updateInvoice } from '../lib/db'
 import {
-  fillWhatsAppMessage, whatsAppLink, whatsAppNumber, invoiceFileName, invoicePdfBlob, downloadBlob, todayISO
+  fillWhatsAppMessage, whatsAppLink, whatsAppNumber, invoiceFileName, invoicePdfBlob, downloadBlob, todayISO, upfrontFrom
 } from '../lib/helpers'
+import { bursaryShare, studentBursary } from '../lib/quotes'
 
 // Phones and tablets can attach the PDF straight into WhatsApp via the share
 // sheet. Computers can't pass a file to WhatsApp, so there we download the
@@ -11,8 +12,12 @@ import {
 const canShareFiles = (file) =>
   navigator.maxTouchPoints > 0 && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
 
-export default function InvoiceView({ invoice, settings, usedNumbers, onClose, onMarkPaid }) {
+export default function InvoiceView({ invoice, student, prepaidBalance = null, settings, usedNumbers, onClose, onMarkPaid }) {
   const docRef = useRef(null)
+  const [copy, setCopy] = useState('parent')
+  const hasSponsor = bursaryShare(invoice.planLines) > 0
+  const forSponsor = hasSponsor && copy === 'sponsor'
+  const sponsor = studentBursary(student)
   const [pdf, setPdf] = useState(null)
   const [pdfError, setPdfError] = useState(false)
   const [shareNote, setShareNote] = useState('')
@@ -21,7 +26,7 @@ export default function InvoiceView({ invoice, settings, usedNumbers, onClose, o
   // share sheet straight after a tap, so it has to be ready before then.
   // Keyed on the content, not the objects: the invoice list hands us a fresh
   // copy whenever any invoice changes, which would restart the PDF each time.
-  const contentKey = JSON.stringify([invoice, settings])
+  const contentKey = JSON.stringify([invoice, settings, copy, prepaidBalance])
   useEffect(() => {
     let cancelled = false
     setPdf(null)
@@ -32,11 +37,13 @@ export default function InvoiceView({ invoice, settings, usedNumbers, onClose, o
     return () => { cancelled = true }
   }, [contentKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const phone = invoice.accountable?.contact
-  const filename = invoiceFileName(invoice)
+  const phone = forSponsor ? sponsor?.phone : invoice.accountable?.contact
+  const filename = forSponsor ? invoiceFileName(invoice).replace('Invoice', 'Bursary invoice') : invoiceFileName(invoice)
 
   const handleWhatsApp = async () => {
-    const text = fillWhatsAppMessage(settings?.whatsappMessage, invoice, settings)
+    const text = forSponsor
+      ? `Good day${sponsor?.contactName ? ` ${sponsor.contactName}` : ''}, please find attached the bursary invoice for ${invoice.studentName}.\n\n${settings?.billing?.businessName || ''}`.trim()
+      : fillWhatsAppMessage(settings?.whatsappMessage, invoice, settings)
     const file = new File([pdf], filename, { type: 'application/pdf' })
     navigator.clipboard?.writeText(text).catch(() => {})
 
@@ -66,10 +73,19 @@ export default function InvoiceView({ invoice, settings, usedNumbers, onClose, o
           <h3>Invoice — {invoice.studentName}</h3>
           <button className="modal-close" onClick={onClose}>&times;</button>
         </div>
-        <InvoiceNumberBar invoice={invoice} usedNumbers={usedNumbers} />
+        <InvoiceNumberBar invoice={invoice} student={student} usedNumbers={usedNumbers} />
+        {hasSponsor && (
+          <div className="invoice-number-bar no-print">
+            <span className="muted">Bursary{sponsor?.sponsor ? ` from ${sponsor.sponsor}` : ''}</span>
+            <div className="cal-toggle" role="group" aria-label="Which copy" style={{ marginLeft: 'auto' }}>
+              <button type="button" className={copy === 'parent' ? 'active' : ''} onClick={() => setCopy('parent')}>Parent invoice</button>
+              <button type="button" className={copy === 'sponsor' ? 'active' : ''} onClick={() => setCopy('sponsor')}>Sponsor invoice</button>
+            </div>
+          </div>
+        )}
         <div className="modal-body print-area">
           <div ref={docRef} style={{ background: '#fff' }}>
-            <InvoiceDocument invoice={invoice} settings={settings} />
+            <InvoiceDocument invoice={invoice} settings={settings} prepaidBalance={prepaidBalance} copy={copy} sponsor={sponsor} />
           </div>
         </div>
         {(shareNote || pdfError) && (
@@ -96,7 +112,7 @@ export default function InvoiceView({ invoice, settings, usedNumbers, onClose, o
 
 // Lets the tutor type in a number, e.g. to match invoices made by hand
 // before the app numbered them. Numbers must be unique.
-function InvoiceNumberBar({ invoice, usedNumbers }) {
+function InvoiceNumberBar({ invoice, student, usedNumbers }) {
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState('')
   const [error, setError] = useState('')
@@ -104,9 +120,11 @@ function InvoiceNumberBar({ invoice, usedNumbers }) {
 
   const start = () => { setValue(invoice.invoiceNumber || ''); setError(''); setEditing(true) }
   // Unticking single lessons is done in the invoice editor.
+  const upfrontOn = !!(student ? upfrontFrom(student, invoice, invoice.year, invoice.month) : invoice.upcomingFrom)
   const toggleUpcoming = (on) => {
     setError('')
-    updateInvoice(invoice.id, { upcomingFrom: on ? todayISO() : null, removedBooked: [] })
+    const monthStart = `${invoice.year}-${String(invoice.month + 1).padStart(2, '0')}-01`
+    updateInvoice(invoice.id, { upcomingFrom: on ? (invoice.prepaid || student?.billingPlan === 'prepaid' ? monthStart : todayISO()) : null, removedBooked: [] })
       .catch((err) => setError(`Couldn't save: ${err.message}`))
   }
   const save = async (e) => {
@@ -143,7 +161,7 @@ function InvoiceNumberBar({ invoice, usedNumbers }) {
           <button type="button" className="btn-link" onClick={start}>✎ {invoice.invoiceNumber ? 'Edit' : 'Add number'}</button>
           {invoice.status !== 'paid' && (
             <label className="checkbox-row invoice-upfront-toggle" title="Charge every lesson still on the calendar this month, whether or not they sign in">
-              <input type="checkbox" checked={!!invoice.upcomingFrom} onChange={(e) => toggleUpcoming(e.target.checked)} />
+              <input type="checkbox" checked={upfrontOn} onChange={(e) => toggleUpcoming(e.target.checked)} />
               Bill booked lessons to month end
             </label>
           )}

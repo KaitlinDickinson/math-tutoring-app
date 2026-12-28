@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { listenSettings, saveSettings, savePublicBranding } from '../lib/db'
 import UserManagement from '../components/UserManagement'
 import RegisterBuilder from '../components/registration/RegisterBuilder'
+import QuoteSettings from '../components/QuoteSettings'
 import { resizeImage, LOGO_SIZE, WATERMARK_SIZE } from '../lib/images'
 import InvoiceDocument from '../components/InvoiceDocument'
 import { DEFAULT_WHATSAPP_MESSAGE, WHATSAPP_PLACEHOLDERS, fillWhatsAppMessage, DEFAULT_INVOICE_THANK_YOU, formatInvoiceNumber, DEFAULT_INVOICE_DUE_DAY, INVOICE_DUE_DAY_OPTIONS } from '../lib/helpers'
@@ -16,13 +17,15 @@ const BILLING_DEFAULTS = {
 const TABS = [
   { key: 'general', label: 'General' },
   { key: 'users', label: 'Users' },
-  { key: 'register', label: 'Register builder' }
+  { key: 'register', label: 'Register builder' },
+  { key: 'quotes', label: 'Quotes & terms' }
 ]
 
 const TAB_INTROS = {
   general: 'Your business details, logo, watermark, default rate and WhatsApp message.',
   users: 'Who can log in to the admin side.',
-  register: 'The online registration form parents fill in. Build it like a Google Form, in English and Afrikaans.'
+  register: 'The online registration form parents fill in. Build it like a Google Form, in English and Afrikaans.',
+  quotes: 'Term dates, closed days and public holidays for quotes, plus prepaid billing and quote defaults. Set up once a year.'
 }
 
 export default function Settings() {
@@ -63,6 +66,7 @@ export default function Settings() {
       {tab === 'general' && <GeneralSettings />}
       {tab === 'users' && <UserManagement />}
       {tab === 'register' && <RegisterBuilder onDirtyChange={setBuilderDirty} />}
+      {tab === 'quotes' && <QuoteSettings />}
     </div>
   )
 }

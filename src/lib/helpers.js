@@ -1,10 +1,13 @@
 import { format, parseISO, addDays, isSameMonth, isSameYear } from 'date-fns'
+import { planLines, planSpec, specFromLines, isPrepaid, prepayments, PREPAY_REFERENCE } from './quotes.js'
 
 export const CURRENCY = 'R' // South African Rand — change to '$', '£' etc. if needed
 
 export function formatCurrency(amount) {
   const n = Number(amount) || 0
-  return `${CURRENCY}${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  // Discounts and bursaries read "−R300.00", not "R-300.00".
+  const sign = n < -0.004 ? '−' : ''
+  return `${sign}${CURRENCY}${Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
 export function formatDate(dateStr, fmt = 'd MMM yyyy') {
@@ -43,12 +46,19 @@ export const DEFAULT_INVOICE_THANK_YOU =
  */
 export const DEFAULT_INVOICE_DUE_DAY = '1'
 
+/** Lessons charged each month on a prepaid plan, even if some are cancelled (registration terms). */
+export const MIN_PREPAID_LESSONS = 3
+
 /** Days a custom due date can fall on: 1st–28th, so every month has it. */
 export const INVOICE_DUE_DAY_OPTIONS = Array.from({ length: 28 }, (_, i) => {
   const n = i + 1
   const suffix = n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'
   return { value: String(n), label: `${n}${suffix}` }
 })
+
+/** When an invoice is due: a prepaid one on the 1st of the month it covers, others per Settings. */
+export const invoiceDue = (invoice, dueDay) =>
+  invoice.prepaid ? new Date(invoice.year, invoice.month, 1) : invoiceDueDate(invoice.year, invoice.month, dueDay)
 
 export function invoiceDueDate(year, month, dueDay = DEFAULT_INVOICE_DUE_DAY) {
   const d = new Date(year, month + 1, 1)
@@ -134,9 +144,15 @@ export function sessionLabel(booking, fallbackTitle, fallbackType) {
  *   this date to the end of the month up front. Each one without a sign-in
  *   is a `bookedLines` entry and is charged even if they don't come, unless
  *   its `bookedKey` is in `removedBooked` (tutor was told in advance).
+ *   Left unset on a prepaid student's invoice, it's on from the start of
+ *   the month (see upfrontFrom).
+ *
+ * The student's billing plan adds `planLines` (bursary, prepay discount),
+ * worked out from the lessons billed.
  */
-export function buildMonthlyInvoice(student, sessions, bookings, year, month, saved = {}) {
-  const { extraLines = [], upcomingFrom = null, removedBooked = [] } = saved || {}
+export function buildMonthlyInvoice(student, sessions, bookings, year, month, saved = {}, { minLessons = MIN_PREPAID_LESSONS } = {}) {
+  const { extraLines = [], removedBooked = [] } = saved || {}
+  const upcomingFrom = upfrontFrom(student, saved, year, month)
   const studentSessions = sessions.filter((s) => s.studentId === student.id)
   const links = linkSessionsToBookings(studentSessions, bookings)
   const monthSessions = studentSessions
@@ -173,15 +189,27 @@ export function buildMonthlyInvoice(student, sessions, bookings, year, month, sa
       return { ...b, removed: isRemoved, amount: isRemoved ? 0 : b.durationHours * b.rate }
     })
     : []
+  // Prepaid: a minimum number of lessons is charged each month (the
+  // registration terms), so lessons cancelled in advance are charged again,
+  // earliest first, until the minimum is reached.
+  if (isPrepaid(student) && upcomingFrom && minLessons > 0) {
+    let charged = lineItems.filter((li) => !li.notBilled).length + bookedLines.filter((b) => !b.removed).length
+    bookedLines.forEach((b, i) => {
+      if (!b.removed || charged >= minLessons) return
+      bookedLines[i] = { ...b, removed: false, minimum: true, amount: b.durationHours * b.rate }
+      charged += 1
+    })
+  }
   const billedKeys = new Set(bookedLines.map((b) => b.bookedKey))
   const todayIso = todayISO()
   // Booked lessons up to today without a sign-in, unless billed up front.
   const missedSessions = unattended.filter((b) => b.date <= todayIso && !billedKeys.has(b.bookedKey))
   const upcomingCount = unattended.filter((b) => b.date > todayIso).length
 
-  const total = lineItems.reduce((sum, li) => sum + li.amount, 0) +
-    bookedLines.reduce((sum, b) => sum + b.amount, 0) +
-    extras.reduce((sum, x) => sum + x.amount, 0)
+  const lessonsTotal = lineItems.reduce((sum, li) => sum + li.amount, 0) +
+    bookedLines.reduce((sum, b) => sum + b.amount, 0)
+  const plan = planLines(lessonsTotal, planSpec(student))
+  const total = withPlan(lessonsTotal, plan, extras)
 
   return {
     studentId: student.id,
@@ -191,6 +219,9 @@ export function buildMonthlyInvoice(student, sessions, bookings, year, month, sa
     month,
     lineItems,
     extraLines: extras,
+    planLines: plan.length ? plan : null,
+    // Prepaid invoices bill the month ahead, so they fall due as it starts.
+    prepaid: isPrepaid(student) && !!upcomingFrom ? true : null,
     sessionCount: lineItems.length,
     uncheckedWalkIns,
     missedSessions,
@@ -202,8 +233,32 @@ export function buildMonthlyInvoice(student, sessions, bookings, year, month, sa
   }
 }
 
+// Lessons + plan lines + extras. Rounded only when there are plan lines, so
+// invoices without a bursary or discount add up exactly as they always have.
+function withPlan(lessonsTotal, plan, extras) {
+  const sum = lessonsTotal + plan.reduce((s, x) => s + x.amount, 0) + extras.reduce((s, x) => s + x.amount, 0)
+  return plan.length ? roundCents(sum) : sum
+}
+
 // Fields that come from sessions + bookings; kept in sync on saved invoices.
-export const SYNCED_FIELDS = ['studentName', 'accountable', 'lineItems', 'extraLines', 'sessionCount', 'missedSessions', 'missedCount', 'bookedLines', 'bookedCount', 'uncheckedWalkIns', 'total']
+export const SYNCED_FIELDS = ['studentName', 'accountable', 'lineItems', 'extraLines', 'planLines', 'prepaid', 'sessionCount', 'missedSessions', 'missedCount', 'bookedLines', 'bookedCount', 'uncheckedWalkIns', 'total']
+
+/**
+ * The date booked lessons are billed up front from on one month's invoice,
+ * or null. What's saved on the invoice wins (null = switched off by hand);
+ * otherwise a prepaid student is billed up front from the start of each
+ * month from when they went prepaid (`prepaidFrom`), so earlier months
+ * aren't billed again for lessons they missed.
+ */
+export function upfrontFrom(student, saved, year, month) {
+  if (saved && saved.upcomingFrom !== undefined) return saved.upcomingFrom ?? null
+  if (!isPrepaid(student)) return null
+  const start = `${year}-${String(month + 1).padStart(2, '0')}-01`
+  const end = format(new Date(year, month + 1, 0), 'yyyy-MM-dd')
+  const from = student.prepaidFrom || start
+  if (from > end) return null
+  return from > start ? from : start
+}
 
 // JSON with object keys sorted, so a copy read back from the database (whose
 // key order isn't guaranteed) compares equal to the one that was saved.
@@ -271,12 +326,15 @@ export function lockedInvoice(existing, preview, sessions, bookings) {
     ...(existing.bookedLines || []).filter((b) => !bookingIds.has(b.bookingId))
   ].sort((a, b) => (a.date < b.date ? -1 : 1))
 
-  const total = lineItems.reduce((sum, li) => sum + li.amount, 0) +
-    bookedLines.reduce((sum, b) => sum + b.amount, 0) +
-    preview.extraLines.reduce((sum, x) => sum + x.amount, 0)
-
   // Invoices saved before up-front billing existed have no booked lines.
   const keepNoBooked = existing.bookedLines == null && bookedLines.length === 0
+  const keptBooked = keepNoBooked ? [] : bookedLines
+
+  // The bursary and discount keep the percentages they were billed at.
+  const lessonsTotal = lineItems.reduce((sum, li) => sum + li.amount, 0) +
+    keptBooked.reduce((sum, b) => sum + b.amount, 0)
+  const plan = existing.planLines ? planLines(lessonsTotal, specFromLines(existing.planLines)) : []
+  const total = withPlan(lessonsTotal, plan, preview.extraLines)
 
   return {
     ...preview,
@@ -289,6 +347,7 @@ export function lockedInvoice(existing, preview, sessions, bookings) {
     sessionCount: lineItems.length,
     bookedLines: keepNoBooked ? existing.bookedLines : bookedLines,
     bookedCount: keepNoBooked ? existing.bookedCount : bookedLines.filter((b) => !b.removed).length,
+    planLines: plan.length ? plan : null,
     total,
     added,
     removed
@@ -340,12 +399,12 @@ export function paymentFields(payments, total) {
 }
 
 /**
- * Money a student has overpaid that hasn't been put towards another invoice
- * yet. `excludeId` leaves one invoice out, so its own payments can be edited
- * against what's left.
+ * Money a student has overpaid, or paid up front on a quote, that hasn't
+ * been put towards an invoice yet. `excludeId` leaves one invoice out, so
+ * its own payments can be edited against what's left.
  */
-export function accountCredit(invoices, studentId, excludeId) {
-  let credit = 0
+export function accountCredit(invoices, studentId, excludeId, quotes = []) {
+  let credit = prepayments(quotes, studentId).reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
   invoices.forEach((inv) => {
     if (inv.studentId !== studentId || inv.id === excludeId) return
     credit += Math.max(0, totalPaid(inv) - inv.total)
@@ -362,7 +421,7 @@ export function accountCredit(invoices, studentId, excludeId) {
  * Anything dated before the range is rolled into the opening balance.
  * Balances are positive when money is owed, negative when in credit.
  */
-export function buildStatement(invoices, from, to) {
+export function buildStatement(invoices, from, to, quotes = []) {
   const pad = (n) => String(n).padStart(2, '0')
   const startISO = `${from.year}-${pad(from.month + 1)}-01`
   const endISO = format(new Date(to.year, to.month + 1, 0), 'yyyy-MM-dd')
@@ -378,6 +437,9 @@ export function buildStatement(invoices, from, to) {
       entries.push({ date: b.date, label: `${b.label}, ${b.durationHours} h (booked)`, charge: b.amount })
     })
     const monthEnd = format(new Date(inv.year, inv.month + 1, 0), 'yyyy-MM-dd')
+    inv.planLines?.forEach((x) => {
+      if (x.amount) entries.push({ date: monthEnd, label: x.label, charge: x.amount })
+    })
     inv.extraLines?.forEach((x) => {
       if (x.amount) entries.push({ date: monthEnd, label: x.label || 'Adjustment', charge: x.amount })
     })
@@ -387,6 +449,19 @@ export function buildStatement(invoices, from, to) {
       entries.push({
         date: p.date,
         label: `Payment received${p.method ? ` – ${p.method}` : ''}${ref}`,
+        payment: Number(p.amount) || 0
+      })
+    })
+  })
+  // Money paid up front on the student's quotes (`quotes` are theirs only);
+  // it's then used on invoices as credit, which isn't counted again.
+  ;(quotes || []).forEach((q) => {
+    ;(q.payments || []).forEach((p) => {
+      if (!p.date) return
+      const ref = p.reference ? `, ref ${p.reference}` : ''
+      entries.push({
+        date: p.date,
+        label: `${PREPAY_REFERENCE} received${p.method ? ` – ${p.method}` : ''} (quote ${q.number || ''}${ref})`,
         payment: Number(p.amount) || 0
       })
     })
@@ -514,6 +589,8 @@ export function missingOnlineSessions(bookings, students, sessions, today = toda
 /** Does a booking (with possible repeat rule) occur on the given ISO date? */
 export function occursOnDate(booking, dateISO) {
   if (dateISO < booking.startDate || dateISO > booking.endDate) return false
+  // Days off within a repeating booking, e.g. public holidays from a quote.
+  if (booking.skipDates?.includes(dateISO)) return false
   if (booking.repeat === 'daily') return true
   if (booking.repeat === 'weekly') {
     const dow = parseISO(dateISO).getDay()
@@ -651,6 +728,13 @@ export function paymentTimingLabel(t) {
   return { onDay: 'Pays on the day', startOfMonth: 'Pays start of month', endOfMonth: 'Pays end of month' }[t] || t || ''
 }
 
+/** "Prepaid", or how a monthly student pays, plus any bursary. */
+export function billingPlanLabel(student) {
+  const plan = isPrepaid(student) ? 'Prepaid' : paymentTimingLabel(student?.paymentTiming)
+  const b = Number(student?.bursary?.percent) || 0
+  return b > 0 ? `${plan} · Bursary ${b}%` : plan
+}
+
 export function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -698,6 +782,10 @@ export function exportStudentsCSV(students) {
     AccountableEmail: s.accountable?.email || '',
     PaymentMethod: s.paymentMethod,
     PaymentTiming: s.paymentTiming,
+    BillingPlan: isPrepaid(s) ? 'Prepaid' : 'Monthly',
+    PrepayDiscountPercent: isPrepaid(s) ? (s.prepayDiscount || 0) : '',
+    BursaryPercent: s.bursary?.percent || '',
+    BursarySponsor: s.bursary?.sponsor || '',
     HourlyRate: s.hourlyRate
   }))
   downloadCSV(`students-${todayISO()}.csv`, rows)
