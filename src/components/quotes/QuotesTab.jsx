@@ -5,13 +5,12 @@ import AcceptQuoteModal, { QuotePaymentsModal } from './AcceptQuoteModal'
 import PrepareQuotesModal from './PrepareQuotesModal'
 import { updateQuote } from '../../lib/db'
 import { formatCurrency, formatDate, todayISO, monthLabel } from '../../lib/helpers'
-import { QUOTE_STATES, quoteState, quoteProgress, lessonsLeftNote, monthPeriod, monthQuoteRows } from '../../lib/quotes'
+import { quoteState, quoteProgress, lessonsLeftNote, monthPeriod, monthQuoteRows } from '../../lib/quotes'
 
 const FILTERS = [
   { key: 'all', label: 'All quotes' },
-  { key: 'draft', label: QUOTE_STATES.draft.label },
-  { key: 'awaiting', label: QUOTE_STATES.awaiting.label },
-  { key: 'received', label: QUOTE_STATES.received.label }
+  { key: 'approved', label: 'Approved' },
+  { key: 'outstanding', label: 'Outstanding' }
 ]
 
 // Billing > Quotes: every quote with where its money is (lessons paid for,
@@ -56,12 +55,12 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
 
   const q = query.trim().toLowerCase()
   const list = useMemo(() => [...quotes]
-    .filter((x) => filter === 'all' || quoteState(x).key === filter)
+    .filter((x) => filter === 'all' || (filter === 'approved' ? x.status === 'accepted' : quoteProgress(x, todayISO()).owed > 0))
     .filter(inMonth)
     .filter((x) => !q || (x.studentName || '').toLowerCase().includes(q) || (x.number || '').toLowerCase().includes(q))
     .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')), [quotes, filter, q, month]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The invoices a paid quote pays: the student's invoices for the months it covers.
+  // The invoices an approved quote pays: the student's invoices for the months it covers.
   const invoicesFor = (x) => {
     if (!x.studentId || !x.from || !x.to) return []
     const first = Number(x.from.slice(0, 4)) * 12 + Number(x.from.slice(5, 7)) - 1
@@ -69,7 +68,7 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
     return invoices.filter((inv) => inv.studentId === x.studentId && inv.year * 12 + inv.month >= first && inv.year * 12 + inv.month <= last)
       .sort((a, b) => (a.year - b.year) || (a.month - b.month))
   }
-  const showInvoices = filter === 'received'
+  const showInvoices = filter === 'approved'
   const today = todayISO()
 
   // Drafts made automatically on the 20th that haven't been sent yet.
@@ -107,7 +106,7 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
             <strong>{autoDrafts.length} quote{autoDrafts.length === 1 ? '' : 's'} for {autoMonthName} {autoDrafts.length === 1 ? 'was' : 'were'} made automatically.</strong>{' '}
             Open each one to check it, then send it on WhatsApp.
           </span>
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => { setFilter('draft'); setMonth(autoDrafts[0].from.slice(0, 7)) }}>Show them</button>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => { setFilter('outstanding'); setMonth(autoDrafts[0].from.slice(0, 7)) }}>Show them</button>
         </div>
       )}
 
@@ -160,7 +159,8 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
               {list.length === 0 && (
                 <tr><td colSpan={showInvoices ? 11 : 10}><div className="empty-state">
                   {q ? `No quotes match "${query.trim()}"${monthName ? ` in ${monthName}` : ''}.`
-                    : filter !== 'all' ? `No quotes marked "${QUOTE_STATES[filter].label}"${monthName ? ` for ${monthName}` : ''}.`
+                    : filter === 'approved' ? `No approved quotes${monthName ? ` for ${monthName}` : ' yet'}.`
+                      : filter === 'outstanding' ? `Every quote${monthName ? ` for ${monthName}` : ''} has been paid.`
                       : monthName ? `No quotes for ${monthName}.` : 'No quotes yet. Press + New quote to make one.'}
                 </div></td></tr>
               )}
@@ -198,7 +198,7 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
           quotes={quotes}
           settings={settings}
           onClose={() => setPreparing(false)}
-          onDone={(msg) => { setPreparing(false); setFilter('draft'); setMessage(msg) }}
+          onDone={(msg) => { setPreparing(false); setFilter('outstanding'); setMessage(msg) }}
         />
       )}
       {accepting && (
