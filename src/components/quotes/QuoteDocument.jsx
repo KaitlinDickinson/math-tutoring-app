@@ -1,5 +1,5 @@
 import { formatCurrency, formatDate, monthLabel, DEFAULT_INVOICE_THANK_YOU } from '../../lib/helpers'
-import { slotLabel, quoteMonths, quotePeriodLabel } from '../../lib/quotes'
+import { slotLabel, quoteMonths } from '../../lib/quotes'
 
 // The quote a parent receives, laid out like InvoiceDocument. `quote` is a
 // saved quote (or the editor's draft) with its `lessons` worked out.
@@ -37,7 +37,7 @@ export default function QuoteDocument({ quote, settings, copy = 'parent' }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 }}>
         <div>
           <h2 style={{ marginBottom: 2 }}>{forSponsor ? 'Bursary quote' : 'Quote'}</h2>
-          <p className="muted">{quotePeriodLabel(quote)}</p>
+          <p className="muted">{formatDate(quote.from)} – {formatDate(quote.to)}</p>
         </div>
         <div style={{ textAlign: 'right' }}>
           {quote.number && <div>Quote no: <strong>{quote.number}</strong></div>}
