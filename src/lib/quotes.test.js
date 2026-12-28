@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { formatCurrency, buildMonthlyInvoice, buildStatement, accountCredit, lockedInvoice, occursOnDate, paymentFields, upfrontFrom, CREDIT_METHOD } from './helpers.js'
 import {
   saPublicHolidays, easterSunday, closedDays, quoteLessons, quoteTotals, quoteMonths, planLines, planSpec,
-  prepaidAllocations, withPrepayment, prepaidBalance, lessonsLeft, periodPresets, slotSkipDates, slotRange, formatQuoteNumber
+  prepaidAllocations, withPrepayment, prepaidBalance, lessonsLeft, paidLessonsAhead, periodPresets, slotSkipDates, slotRange, formatQuoteNumber
 } from './quotes.js'
 
 test('Easter and the SA public holidays for 2027', () => {
@@ -165,6 +165,19 @@ test('allocations count payments made by hand and are stable once saved', () => 
   assert.equal(accountCredit(invoices, 'st1', null, [quote]), 800)
   assert.equal(lessonsLeft(800, [quote], 'st1'), 2)
   assert.ok(invoices[0].payments.some((p) => p.method === CREDIT_METHOD && p.auto))
+})
+
+test('lessons already invoiced and paid still count as lessons to come', () => {
+  // A quote for exactly February: the whole prepayment goes on February's invoice.
+  const feb = { ...buildMonthlyInvoice(prepaid, [], [booking], 2027, 1), id: 'feb' }
+  const q = { ...quote, total: 1200, lessonCount: 4, payments: [{ date: '2027-01-20', method: 'EFT', amount: 1200 }] }
+  const paid = { ...feb, ...paymentFields(withPrepayment(feb, 1200), 1200) }
+  assert.equal(prepaidBalance([paid], [q], 'st1'), 0)
+  assert.deepEqual(paidLessonsAhead([paid], [q], 'st1', '2027-01-28'), { invoiced: 4, fromCredit: 0, total: 4 })
+  // Halfway through the month, two are left.
+  assert.equal(paidLessonsAhead([paid], [q], 'st1', '2027-02-10').total, 2)
+  // An unpaid invoice's lessons don't count.
+  assert.equal(paidLessonsAhead([feb], [], 'st1', '2027-01-28').total, 0)
 })
 
 test('a statement shows the prepayment once, not the credit used', () => {

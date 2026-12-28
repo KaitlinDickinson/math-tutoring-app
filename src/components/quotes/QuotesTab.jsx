@@ -3,8 +3,8 @@ import QuoteEditor from './QuoteEditor'
 import QuoteView from './QuoteView'
 import AcceptQuoteModal, { QuotePaymentsModal } from './AcceptQuoteModal'
 import { updateQuote } from '../../lib/db'
-import { formatCurrency, formatDate } from '../../lib/helpers'
-import { QUOTE_STATUSES, isPrepaid, prepaidBalance, lessonsLeft, LOW_BALANCE_LESSONS } from '../../lib/quotes'
+import { formatCurrency, formatDate, todayISO } from '../../lib/helpers'
+import { QUOTE_STATUSES, isPrepaid, prepaidBalance, paidLessonsAhead, LOW_BALANCE_LESSONS } from '../../lib/quotes'
 
 const FILTERS = [
   { key: 'open', label: 'Waiting for a reply' },
@@ -37,13 +37,13 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
     .filter((x) => !q || (x.studentName || '').toLowerCase().includes(q) || (x.number || '').toLowerCase().includes(q))
     .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')), [quotes, filter, q])
 
-  // Prepaid students with what's left of their prepayments.
+  // Prepaid students: paid lessons still to come, and credit not yet used.
   const prepaidRows = useMemo(() => students.filter((s) => isPrepaid(s) && !s.archived).map((s) => {
     const balance = prepaidBalance(invoices, quotes, s.id)
-    const left = lessonsLeft(balance, quotes, s.id)
+    const left = paidLessonsAhead(invoices, quotes, s.id, todayISO()).total
     const owing = invoices.filter((inv) => inv.studentId === s.id && inv.status !== 'paid')
       .reduce((sum, inv) => sum + Math.max(0, inv.total - (inv.payments || []).reduce((t, p) => t + (Number(p.amount) || 0), 0)), 0)
-    return { student: s, balance, left, owing, low: left != null && left <= LOW_BALANCE_LESSONS }
+    return { student: s, balance, left, owing, low: left <= LOW_BALANCE_LESSONS }
   }).sort((a, b) => (b.low - a.low) || fullName(a.student).localeCompare(fullName(b.student))), [students, invoices, quotes])
 
   const viewing = viewingId && quotes.find((x) => x.id === viewingId)
@@ -107,18 +107,18 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
         </div>
       </div>
 
-      <h3 style={{ marginBottom: 4 }}>Prepaid students{lowCount > 0 && <span className="tab-count">{lowCount} low</span>}</h3>
-      <p className="muted" style={{ marginTop: 0 }}>What's left of each prepaid student's money after their invoices so far. Send a top-up quote when it runs low.</p>
+      <h3 style={{ marginBottom: 4 }}>Prepaid students{lowCount > 0 && <span className="tab-count">{lowCount} need{lowCount === 1 ? 's' : ''} attention</span>}</h3>
+      <p className="muted" style={{ marginTop: 0 }}>Lessons each prepaid student has paid for that haven't happened yet. Send a top-up quote when it runs low.</p>
       <div className="panel">
         <div className="table-scroll">
           <table className="ledger">
-            <thead><tr><th>Student</th><th>Prepaid balance</th><th>Lessons left (about)</th><th>Still owed</th><th /></tr></thead>
+            <thead><tr><th>Student</th><th>Paid lessons still to come</th><th>Credit not yet invoiced</th><th>Still owed</th><th /></tr></thead>
             <tbody>
               {prepaidRows.map((r) => (
                 <tr key={r.student.id}>
                   <td><strong>{fullName(r.student)}</strong>{r.student.bursary?.percent > 0 && <div className="muted">Bursary {r.student.bursary.percent}%</div>}</td>
-                  <td>{formatCurrency(r.balance)}</td>
-                  <td>{r.left == null ? <span className="muted">—</span> : <span className={r.low ? 'overdue' : ''}>{r.left}{r.low ? ' · running low' : ''}</span>}</td>
+                  <td><span className={r.low ? 'overdue' : ''}>{r.left}{r.low ? (r.owing > 0 ? ' · waiting for payment' : ' · running low') : ''}</span></td>
+                  <td>{r.balance > 0 ? formatCurrency(r.balance) : <span className="muted">{formatCurrency(0)}</span>}</td>
                   <td>{r.owing > 0 ? <span className="overdue">{formatCurrency(r.owing)}</span> : <span className="muted">Nothing</span>}</td>
                   <td className="row-actions">
                     <button className={`btn btn-sm ${r.low || r.owing > 0 ? 'btn-accent' : 'btn-outline'}`} onClick={() => setEditing({ initial: { studentId: r.student.id } })}>Top-up quote</button>

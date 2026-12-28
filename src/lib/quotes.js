@@ -366,6 +366,22 @@ export function lessonsLeft(balance, quotes, studentId) {
   return Math.floor(round(balance / (q.total / q.lessonCount)) + 0.001)
 }
 
+/**
+ * Paid lessons a prepaid student still has to come: booked lessons from
+ * today on that are on invoices already paid in full, plus about how many
+ * more their unused credit covers. This is what "running low" goes by:
+ * money already put on this month's invoice still stands for lessons that
+ * haven't happened yet. Returns { invoiced, fromCredit, total }; fromCredit
+ * is null when there's no accepted quote to price a lesson by.
+ */
+export function paidLessonsAhead(invoices, quotes, studentId, today) {
+  const invoiced = (invoices || [])
+    .filter((inv) => inv.studentId === studentId && inv.status === 'paid')
+    .reduce((n, inv) => n + (inv.bookedLines || []).filter((b) => !b.removed && b.date >= today).length, 0)
+  const fromCredit = lessonsLeft(prepaidBalance(invoices, quotes, studentId), quotes, studentId)
+  return { invoiced, fromCredit, total: invoiced + (fromCredit || 0) }
+}
+
 export const LOW_BALANCE_LESSONS = 2
 
 /** From this day of the month, prepaid students' invoices for next month are made. */

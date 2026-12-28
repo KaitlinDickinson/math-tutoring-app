@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import Modal from './Modal'
 import { listenBookings, listenInvoices, listenQuotes } from '../lib/db'
 import { formatCurrency, monthLabel, amountOwed, billingPlanLabel, todayISO, formatDate } from '../lib/helpers'
-import { isPrepaid, prepaidBalance, lessonsLeft, LOW_BALANCE_LESSONS, weekdayName, QUOTE_STATUSES } from '../lib/quotes'
+import { isPrepaid, prepaidBalance, paidLessonsAhead, LOW_BALANCE_LESSONS, weekdayName, QUOTE_STATUSES } from '../lib/quotes'
 
 const fullName = (s) => `${s.firstName} ${s.lastName}`.trim()
 
@@ -42,7 +42,7 @@ export default function StudentSummary({ student, onEdit, onClose }) {
     .sort((a, b) => (b.year - a.year) || (b.month - a.month)), [invoices, student.id])
   const owed = mine.filter((inv) => inv.status !== 'paid').reduce((sum, inv) => sum + amountOwed(inv), 0)
   const balance = loaded ? prepaidBalance(invoices, quotes, student.id) : 0
-  const left = loaded ? lessonsLeft(balance, quotes, student.id) : null
+  const left = loaded ? paidLessonsAhead(invoices, quotes, student.id, today).total : null
   const low = isPrepaid(student) && left != null && left <= LOW_BALANCE_LESSONS
   const latestInvoice = mine[0]
   const latestQuote = (quotes || []).filter((q) => q.studentId === student.id).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))[0]
@@ -74,7 +74,8 @@ export default function StudentSummary({ student, onEdit, onClose }) {
           <dd>
             {isPrepaid(student) && (
               <div className={low ? 'overdue' : ''}>
-                {formatCurrency(balance)} prepaid{left != null ? ` (about ${left} lesson${left === 1 ? '' : 's'} left)` : ''}{low ? ', running low' : ''}
+                {left} paid lesson{left === 1 ? '' : 's'} still to come{low ? (owed > 0 ? ', waiting for payment' : ', running low') : ''}
+                {balance > 0 && <span className="muted"> · {formatCurrency(balance)} credit not yet invoiced</span>}
               </div>
             )}
             {owed > 0
