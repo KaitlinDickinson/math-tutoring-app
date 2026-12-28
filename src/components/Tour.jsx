@@ -136,8 +136,8 @@ export default function Tour({ onClose }) {
 export function TourInvite({ onStart, onDismiss }) {
   return (
     <div className="tour-invite" role="dialog" aria-labelledby="tour-invite-title">
-      <strong id="tour-invite-title">New for 2027: quotes, prepaid billing and bursaries</strong>
-      <p>Take a two-minute tour of what's changed?</p>
+      <strong id="tour-invite-title">New for 2027</strong>
+      <p>Take a quick tour of what's new?</p>
       <div className="tour-actions">
         <button type="button" className="btn-link" onClick={onDismiss}>Not now</button>
         <span style={{ flex: 1 }} />
