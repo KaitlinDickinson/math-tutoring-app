@@ -1,10 +1,27 @@
 import { useMemo, useState } from 'react'
-import { findBookingClashes, formatDate } from '../lib/helpers'
+import { format, addDays, parseISO } from 'date-fns'
+import { findBookingClashes, formatDate, occursOnDate } from '../lib/helpers'
 
 const DAYS = [
   { v: 0, l: 'Sun' }, { v: 1, l: 'Mon' }, { v: 2, l: 'Tue' }, { v: 3, l: 'Wed' },
   { v: 4, l: 'Thu' }, { v: 5, l: 'Fri' }, { v: 6, l: 'Sat' }
 ]
+
+// Last day of the month a date is in (yyyy-MM-dd): where a new repeating booking runs to.
+const monthEnd = (iso) => { const d = parseISO(iso); return format(new Date(d.getFullYear(), d.getMonth() + 1, 0), 'yyyy-MM-dd') }
+
+// The dates a booking (or the form) falls on, up to `max` of them.
+function lessonDates(b, max = 400) {
+  if (!b.startDate || !b.endDate || b.endDate < b.startDate) return []
+  if (b.repeat === 'none') return [b.startDate]
+  const out = []
+  for (let d = parseISO(b.startDate); out.length < max; d = addDays(d, 1)) {
+    const iso = format(d, 'yyyy-MM-dd')
+    if (iso > b.endDate) break
+    if (occursOnDate(b, iso)) out.push(iso)
+  }
+  return out
+}
 
 export default function BookingForm({ initial, students, groups = [], bookings = [], defaultDate, onSubmit, onCancel }) {
   const [form, setForm] = useState(() => initial ? { mode: 'inPerson', ...initial } : {
@@ -24,6 +41,19 @@ export default function BookingForm({ initial, students, groups = [], bookings =
   const [query, setQuery] = useState('')
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }))
+  // A repeating booking runs to the end of the start date's month unless
+  // Marisa picks a later date; one that doesn't repeat is a single day.
+  const setStartDate = (v) => setForm((f) => ({
+    ...f,
+    startDate: v,
+    endDate: f.repeat === 'none' ? v : (!f.endDate || f.endDate < v ? monthEnd(v) : f.endDate)
+  }))
+  const setRepeat = (v) => setForm((f) => ({
+    ...f,
+    repeat: v,
+    endDate: v === 'none' ? f.startDate : (!f.endDate || f.endDate <= f.startDate ? monthEnd(f.startDate) : f.endDate)
+  }))
+  const [error, setError] = useState('')
 
   const q = query.trim().toLowerCase()
   // Archived students can't be added, but anyone already on the booking stays.
@@ -75,10 +105,18 @@ export default function BookingForm({ initial, students, groups = [], bookings =
     return dates.length > 3 ? `${shown} and ${dates.length - 3} more date${dates.length - 3 === 1 ? '' : 's'}` : shown
   }
 
+  // Which lessons this booking will put on the calendar.
+  const dates = useMemo(() => lessonDates(form.repeat === 'none' ? { ...form, endDate: form.startDate } : form), [form])
+  const noLessonsReason = dates.length > 0 ? ''
+    : form.repeat === 'weekly' && form.daysOfWeek.length === 0 ? 'Pick the days it repeats on.'
+      : `None of those days fall between ${formatDate(form.startDate)} and ${formatDate(form.endDate)}. Change the dates.`
+
   const submit = (e) => {
     e.preventDefault()
     if (form.studentIds.length === 0) return
-    onSubmit(form)
+    if (dates.length === 0) { setError(`This booking has no lessons, so it wouldn't show on the calendar. ${noLessonsReason}`); return }
+    setError('')
+    onSubmit(form.repeat === 'none' ? { ...form, endDate: form.startDate } : form)
   }
 
   return (
@@ -120,22 +158,17 @@ export default function BookingForm({ initial, students, groups = [], bookings =
 
       <div className="field-row">
         <div className="field">
-          <label>Start date</label>
-          <input type="date" required value={form.startDate} onChange={(e) => set('startDate', e.target.value)} />
+          <label>{form.repeat === 'none' ? 'Date' : 'Starts on'}</label>
+          <input type="date" required value={form.startDate} onChange={(e) => setStartDate(e.target.value)} />
         </div>
         <div className="field">
-          <label>End date</label>
-          <input type="date" required value={form.endDate} min={form.startDate} onChange={(e) => set('endDate', e.target.value)} />
+          <label>Repeat</label>
+          <select value={form.repeat} onChange={(e) => setRepeat(e.target.value)}>
+            <option value="none">Doesn't repeat</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly on selected days</option>
+          </select>
         </div>
-      </div>
-
-      <div className="field">
-        <label>Repeat</label>
-        <select value={form.repeat} onChange={(e) => set('repeat', e.target.value)}>
-          <option value="none">Doesn't repeat</option>
-          <option value="daily">Daily</option>
-          <option value="weekly">Weekly on selected days</option>
-        </select>
       </div>
 
       {form.repeat === 'weekly' && (
@@ -146,6 +179,18 @@ export default function BookingForm({ initial, students, groups = [], bookings =
               <button type="button" key={d.v} className={`pill ${form.daysOfWeek.includes(d.v) ? 'active' : ''}`} onClick={() => toggleDay(d.v)}>{d.l}</button>
             ))}
           </div>
+        </div>
+      )}
+
+      {form.repeat !== 'none' && (
+        <div className="field">
+          <label>Repeat until</label>
+          <input type="date" required value={form.endDate} min={form.startDate} onChange={(e) => set('endDate', e.target.value)} style={{ maxWidth: 220 }} />
+          <span className={`field-hint ${dates.length === 0 ? 'booking-none' : ''}`}>
+            {dates.length > 0
+              ? `${dates.length >= 400 ? '400+' : dates.length} lesson${dates.length === 1 ? '' : 's'}: ${formatDate(dates[0], 'EEE d MMM')} – ${formatDate(dates[dates.length - 1], 'EEE d MMM yyyy')}`
+              : `No lessons yet. ${noLessonsReason}`}
+          </span>
         </div>
       )}
 
@@ -224,6 +269,7 @@ export default function BookingForm({ initial, students, groups = [], bookings =
         </div>
       )}
 
+      {error && <p className="booking-none" style={{ margin: '12px 0 0' }}>{error}</p>}
       <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
         <button type="button" className="btn btn-outline" onClick={onCancel}>Cancel</button>
         <button type="submit" className="btn btn-accent" disabled={form.studentIds.length === 0}>
