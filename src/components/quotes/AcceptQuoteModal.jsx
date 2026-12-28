@@ -1,17 +1,16 @@
 import { useMemo, useState } from 'react'
 import Modal from '../Modal'
 import { acceptQuote } from '../../lib/db'
-import { formatCurrency, formatDate, todayISO, nowStamp } from '../../lib/helpers'
-import { slotLabel, slotSkipDates, slotRange, isPrepaid, weekdayName, PREPAY_REFERENCE } from '../../lib/quotes'
+import { formatDate, nowStamp } from '../../lib/helpers'
+import { slotLabel, slotSkipDates, slotRange, isPrepaid, weekdayName } from '../../lib/quotes'
 
-const METHODS = ['EFT', 'Card', 'Cash']
 const fullName = (s) => `${s.firstName} ${s.lastName}`.trim()
 
 // Saying yes to a quote, in one step: the lessons go on the calendar (new
 // weekly bookings with the quote's days off, or the student is added to a
 // group lesson that's already there), the student moves to prepaid billing
-// with the quote's bursary and discount, and the payment is recorded if the
-// parent has paid. Nothing is typed in twice.
+// with the quote's bursary and discount. Nothing is typed in twice. Money is
+// never recorded on a quote: the parent pays each month's invoice.
 export default function AcceptQuoteModal({ quote, students, bookings, onClose, onDone }) {
   const [studentId, setStudentId] = useState(quote.studentId || '')
   const student = students.find((s) => s.id === studentId) || null
@@ -31,11 +30,6 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
     return same && slot.type === 'group' ? same.id : 'new'
   }))
   const [prepaid, setPrepaid] = useState(true)
-  const [recordPayment, setRecordPayment] = useState(false)
-  const [payDate, setPayDate] = useState(todayISO())
-  const [payMethod, setPayMethod] = useState(METHODS.includes(student?.paymentMethod) ? student.paymentMethod : 'EFT')
-  const [payAmount, setPayAmount] = useState(String(quote.total))
-  const [payRef, setPayRef] = useState(quote.number || '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -86,10 +80,6 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
       }
       if (quote.bursaryPercent > 0) studentPatch.bursary = { ...(quote.sponsor || {}), percent: quote.bursaryPercent, sponsor: quote.bursarySponsor || '' }
 
-      const amount = Math.round((Number(payAmount) || 0) * 100) / 100
-      const payments = [...(quote.payments || [])]
-      if (recordPayment && amount > 0) payments.push({ date: payDate, method: payMethod, amount, reference: payRef.trim() })
-
       await acceptQuote({
         quoteId: quote.id,
         studentId: student.id,
@@ -101,11 +91,10 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
           acceptedAt: nowStamp(),
           studentId: student.id,
           studentName: fullName(student),
-          accountable: student.accountable || quote.accountable || null,
-          payments
+          accountable: student.accountable || quote.accountable || null
         }
       })
-      onDone(`Quote ${quote.number} accepted${newBookings.length + joins.length ? `: ${newBookings.length + joins.length} weekly lesson${newBookings.length + joins.length === 1 ? '' : 's'} on the calendar` : ''}${recordPayment && amount > 0 ? `, ${formatCurrency(amount)} payment recorded` : ''}.`)
+      onDone(`Quote ${quote.number} accepted${newBookings.length + joins.length ? `: ${newBookings.length + joins.length} weekly lesson${newBookings.length + joins.length === 1 ? '' : 's'} on the calendar` : ''}.`)
     } catch (err) {
       setError(`Couldn't accept the quote (${err.code || err.message}). Please try again.`)
       setSaving(false)
@@ -162,93 +151,15 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
         <label className="checkbox-row" style={{ alignItems: 'flex-start' }}>
           <input type="checkbox" checked={prepaid} onChange={(e) => setPrepaid(e.target.checked)} style={{ marginTop: 3 }} />
           <span>
-            <strong>Prepaid from {formatDate(quote.from)}</strong>
+            <strong>Pays in advance from {formatDate(quote.from)}</strong>
             <span className="field-hint" style={{ display: 'block' }}>
-              Each month's invoice is ready before the month starts and bills the booked lessons up front. Money paid on this quote pays those invoices automatically.
+              Next month's invoice, for the booked lessons, is ready on the 20th and due on the 1st. Mark it paid when the parent pays.
             </span>
           </span>
         </label>
         {quote.bursaryPercent > 0 && <p className="field-hint">The {quote.bursaryPercent}% bursary{quote.bursarySponsor ? ` from ${quote.bursarySponsor}` : ''} is saved on the student and taken off every invoice.</p>}
         {quote.discountPercent > 0 && prepaid && <p className="field-hint">The {quote.discountPercent}% discount is taken off every prepaid invoice.</p>}
       </section>
-
-      <section className="quote-step">
-        <label className="checkbox-row"><input type="checkbox" checked={recordPayment} onChange={(e) => setRecordPayment(e.target.checked)} /> <strong>The parent has paid</strong></label>
-        {recordPayment && (
-          <div style={{ marginTop: 10 }}>
-            <div className="field-row">
-              <div className="field"><label htmlFor="aq-date">Date paid</label><input id="aq-date" type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} /></div>
-              <div className="field"><label htmlFor="aq-method">Method</label>
-                <select id="aq-method" value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>{METHODS.map((m) => <option key={m}>{m}</option>)}</select>
-              </div>
-            </div>
-            <div className="field-row">
-              <div className="field"><label htmlFor="aq-amount">Amount</label><input id="aq-amount" type="number" min="0" step="0.01" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} /></div>
-              <div className="field"><label htmlFor="aq-ref">Reference</label><input id="aq-ref" value={payRef} onChange={(e) => setPayRef(e.target.value)} /></div>
-            </div>
-          </div>
-        )}
-      </section>
     </Modal>
   )
 }
-
-/** Payments on a quote (money paid up front). They're used on invoices automatically. */
-export function QuotePaymentsModal({ quote, students, onClose, onSave }) {
-  const student = students.find((s) => s.id === quote.studentId)
-  const [payments, setPayments] = useState(quote.payments || [])
-  const [date, setDate] = useState(todayISO())
-  const [method, setMethod] = useState(METHODS.includes(student?.paymentMethod) ? student.paymentMethod : 'EFT')
-  const paidSoFar = payments.reduce((s, p) => s + (Number(p.amount) || 0), 0)
-  const [amount, setAmount] = useState(String(Math.max(0, Math.round((quote.total - paidSoFar) * 100) / 100) || ''))
-  const [reference, setReference] = useState(quote.number || '')
-  const [saving, setSaving] = useState(false)
-  const newAmount = Math.round((Number(amount) || 0) * 100) / 100
-
-  const save = async () => {
-    setSaving(true)
-    const next = newAmount > 0 ? [...payments, { date, method, amount: newAmount, reference: reference.trim() }] : payments
-    await onSave(next)
-  }
-
-  return (
-    <Modal
-      title={`Payments on quote ${quote.number}`}
-      onClose={onClose}
-      width={560}
-      footer={<>
-        <button className="btn btn-outline" onClick={onClose}>Cancel</button>
-        <button className="btn btn-accent" onClick={save} disabled={saving}>{newAmount > 0 ? 'Save payment' : 'Save changes'}</button>
-      </>}
-    >
-      {!quote.studentId && <p className="reg-banner match">Accept the quote first so the payment can be linked to a student's invoices.</p>}
-      <p className="muted" style={{ marginTop: 0 }}>
-        Quote total {formatCurrency(quote.total)}. Money paid here becomes {quote.studentName}'s prepaid balance and pays their invoices, oldest first.
-      </p>
-      {payments.length > 0 && (
-        <table className="ledger" style={{ marginBottom: 12 }}>
-          <thead><tr><th>Date</th><th>Method</th><th>Reference</th><th>Amount</th><th /></tr></thead>
-          <tbody>
-            {payments.map((p, i) => (
-              <tr key={i}>
-                <td>{formatDate(p.date)}</td><td>{p.method}</td><td>{p.reference || <span className="muted">—</span>}</td><td>{formatCurrency(p.amount)}</td>
-                <td style={{ textAlign: 'right' }}><button type="button" className="btn btn-outline btn-sm" style={{ color: 'var(--red)' }} onClick={() => setPayments((l) => l.filter((_, j) => j !== i))}>Remove</button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <h4 style={{ marginBottom: 8 }}>{payments.length ? 'Add another payment' : 'New payment'}</h4>
-      <div className="field-row">
-        <div className="field"><label htmlFor="qp-date">Date paid</label><input id="qp-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
-        <div className="field"><label htmlFor="qp-method">Method</label><select id="qp-method" value={method} onChange={(e) => setMethod(e.target.value)}>{METHODS.map((m) => <option key={m}>{m}</option>)}</select></div>
-      </div>
-      <div className="field-row">
-        <div className="field"><label htmlFor="qp-amount">Amount</label><input id="qp-amount" type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
-        <div className="field"><label htmlFor="qp-ref">Reference</label><input id="qp-ref" value={reference} onChange={(e) => setReference(e.target.value)} /></div>
-      </div>
-      <p className="field-hint">Shown on statements as "{PREPAY_REFERENCE} received".</p>
-    </Modal>
-  )
-}
-

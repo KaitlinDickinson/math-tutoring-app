@@ -1,5 +1,5 @@
 import { format, parseISO, addDays } from 'date-fns'
-import { durationHours, formatCurrency, formatDate, invoicePayments, totalPaid, CREDIT_METHOD } from './helpers.js'
+import { durationHours, formatCurrency, formatDate } from './helpers.js'
 
 const pad = (n) => String(n).padStart(2, '0')
 const iso = (d) => format(d, 'yyyy-MM-dd')
@@ -284,105 +284,6 @@ export function specFromLines(lines) {
   const sponsor = b ? (b.label.split(' – ')[1] || '') : ''
   return { bursaryPercent: b?.percent || 0, sponsor, discountPercent: d?.percent || 0 }
 }
-
-// ---------- Prepayments ----------
-
-/** Payments recorded on a student's quotes, oldest first, with the quote number. */
-export function prepayments(quotes, studentId) {
-  return (quotes || [])
-    .filter((q) => q.studentId === studentId)
-    .flatMap((q) => (q.payments || []).map((p) => ({ ...p, quoteNumber: q.number, quoteId: q.id })))
-    .sort((a, b) => (a.date || '').localeCompare(b.date || ''))
-}
-
-export const PREPAY_REFERENCE = 'Prepayment'
-const isAuto = (p) => p.auto === true
-
-/**
- * How much of a prepaid student's money goes on each invoice, as a Map of
- * invoice id -> amount. The pool is everything paid on their quotes plus
- * anything overpaid by hand on invoices, less credit used by hand; it pays
- * invoices oldest first, each up to what it still owes after its other
- * payments. These amounts are saved on the invoice as one automatic
- * "Account credit" payment, so the invoice and the credit maths agree.
- */
-export function prepaidAllocations(invoices, quotes, studentId) {
-  const mine = (invoices || []).filter((inv) => inv.studentId === studentId)
-  let pool = prepayments(quotes, studentId).reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
-  mine.forEach((inv) => {
-    const manual = invoicePayments(inv).filter((p) => !isAuto(p))
-    const manualPaid = manual.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
-    pool += Math.max(0, manualPaid - inv.total)
-    manual.forEach((p) => { if (p.method === CREDIT_METHOD) pool -= Number(p.amount) || 0 })
-  })
-  pool = round(Math.max(0, pool))
-  const out = new Map()
-  ;[...mine]
-    .sort((a, b) => (a.year - b.year) || (a.month - b.month))
-    .forEach((inv) => {
-      const manualPaid = invoicePayments(inv).filter((p) => !isAuto(p)).reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
-      const want = round(Math.max(0, Math.min(pool, inv.total - manualPaid)))
-      pool = round(pool - want)
-      out.set(inv.id, want)
-    })
-  return out
-}
-
-/** An invoice's payments with its automatic prepayment set to `amount` (none when 0). */
-export function withPrepayment(inv, amount) {
-  const others = invoicePayments(inv).filter((p) => !isAuto(p))
-  if (!(amount > 0)) return others
-  const date = `${inv.year}-${pad(inv.month + 1)}-01`
-  return [...others, { date, method: CREDIT_METHOD, amount, reference: PREPAY_REFERENCE, auto: true }]
-}
-
-/** The automatic prepayment currently on an invoice. */
-export const autoPrepayment = (inv) => round(invoicePayments(inv).filter(isAuto).reduce((sum, p) => sum + (Number(p.amount) || 0), 0))
-
-/**
- * A student's prepaid money not yet used: quote payments plus overpayments,
- * less all credit used (automatic and by hand).
- */
-export function prepaidBalance(invoices, quotes, studentId) {
-  let credit = prepayments(quotes, studentId).reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
-  ;(invoices || []).forEach((inv) => {
-    if (inv.studentId !== studentId) return
-    credit += Math.max(0, totalPaid(inv) - inv.total)
-    invoicePayments(inv).forEach((p) => { if (p.method === CREDIT_METHOD) credit -= Number(p.amount) || 0 })
-  })
-  return round(Math.max(0, credit))
-}
-
-/**
- * Roughly how many lessons a balance covers, from the price per lesson on
- * the student's latest accepted quote (after bursary and discount). Null
- * when there's no accepted quote to go by.
- */
-export function lessonsLeft(balance, quotes, studentId) {
-  const q = (quotes || [])
-    .filter((x) => x.studentId === studentId && x.status === 'accepted' && x.lessonCount > 0 && x.total > 0)
-    .sort((a, b) => (b.acceptedAt || '').localeCompare(a.acceptedAt || ''))[0]
-  if (!q) return null
-  return Math.floor(round(balance / (q.total / q.lessonCount)) + 0.001)
-}
-
-/**
- * Paid lessons a prepaid student still has to come: booked lessons from
- * today on that are on invoices already paid in full, plus about how many
- * more their unused credit covers. This is what "running low" goes by:
- * money already put on this month's invoice still stands for lessons that
- * haven't happened yet. Returns { invoiced, fromCredit, total }; fromCredit
- * is null when there's no accepted quote to price a lesson by.
- */
-export function paidLessonsAhead(invoices, quotes, studentId, today) {
-  const invoiced = (invoices || [])
-    .filter((inv) => inv.studentId === studentId && inv.status === 'paid')
-    .reduce((n, inv) => n + (inv.bookedLines || []).filter((b) => !b.removed && b.date >= today).length, 0)
-  const fromCredit = lessonsLeft(prepaidBalance(invoices, quotes, studentId), quotes, studentId)
-  return { invoiced, fromCredit, total: invoiced + (fromCredit || 0) }
-}
-
-export const LOW_BALANCE_LESSONS = 2
 
 /** From this day of the month, prepaid students' invoices for next month are made. */
 export const PREPAID_ISSUE_DAY = 20

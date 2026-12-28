@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Modal from './Modal'
 import { listenBookings, listenInvoices, listenQuotes } from '../lib/db'
-import { formatCurrency, monthLabel, amountOwed, billingPlanLabel, todayISO, formatDate } from '../lib/helpers'
-import { isPrepaid, prepaidBalance, paidLessonsAhead, LOW_BALANCE_LESSONS, weekdayName, QUOTE_STATUSES } from '../lib/quotes'
+import { formatCurrency, monthLabel, amountOwed, billingPlanLabel, todayISO, formatDate, accountCredit } from '../lib/helpers'
+import { isPrepaid, weekdayName, QUOTE_STATUSES } from '../lib/quotes'
 
 const fullName = (s) => `${s.firstName} ${s.lastName}`.trim()
 
 // "Where is this child at?" on one card: their plan, weekly lessons, what
-// they owe or have prepaid, and their latest invoice and quote, with links
+// they owe (or have in credit), and their latest invoice and quote, with links
 // to the pages that already do each job. It only shows; nothing is edited here.
 export default function StudentSummary({ student, onEdit, onClose }) {
   const navigate = useNavigate()
@@ -41,9 +41,7 @@ export default function StudentSummary({ student, onEdit, onClose }) {
   const mine = useMemo(() => (invoices || []).filter((inv) => inv.studentId === student.id)
     .sort((a, b) => (b.year - a.year) || (b.month - a.month)), [invoices, student.id])
   const owed = mine.filter((inv) => inv.status !== 'paid').reduce((sum, inv) => sum + amountOwed(inv), 0)
-  const balance = loaded ? prepaidBalance(invoices, quotes, student.id) : 0
-  const left = loaded ? paidLessonsAhead(invoices, quotes, student.id, today).total : null
-  const low = isPrepaid(student) && left != null && left <= LOW_BALANCE_LESSONS
+  const credit = loaded ? accountCredit(invoices, student.id) : 0
   const latestInvoice = mine[0]
   const latestQuote = (quotes || []).filter((q) => q.studentId === student.id).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))[0]
 
@@ -72,15 +70,10 @@ export default function StudentSummary({ student, onEdit, onClose }) {
 
           <dt>Balance</dt>
           <dd>
-            {isPrepaid(student) && (
-              <div className={low ? 'overdue' : ''}>
-                {left} paid lesson{left === 1 ? '' : 's'} still to come{low ? (owed > 0 ? ', waiting for payment' : ', running low') : ''}
-                {balance > 0 && <span className="muted"> · {formatCurrency(balance)} credit not yet invoiced</span>}
-              </div>
-            )}
             {owed > 0
               ? <div className="overdue">{formatCurrency(owed)} owed</div>
-              : !isPrepaid(student) && <div className="muted">Nothing owed</div>}
+              : <div className="muted">Nothing owed</div>}
+            {credit > 0 && <div>{formatCurrency(credit)} credit for the next invoice</div>}
           </dd>
 
           <dt>Latest</dt>
@@ -96,7 +89,7 @@ export default function StudentSummary({ student, onEdit, onClose }) {
       <div className="summary-actions">
         <button className="btn btn-outline btn-sm" onClick={() => { onClose(); onEdit(student) }}>Edit</button>
         <button className="btn btn-outline btn-sm" onClick={() => go(`/admin/billing/statements?student=${student.id}`)}>Statement</button>
-        <button className={`btn btn-sm ${low ? 'btn-accent' : 'btn-outline'}`} onClick={() => go(`/admin/billing/quotes?new=${student.id}`)}>{isPrepaid(student) ? 'Top-up quote' : 'New quote'}</button>
+        <button className="btn btn-outline btn-sm" onClick={() => go(`/admin/billing/quotes?new=${student.id}`)}>New quote</button>
         <button className="btn btn-outline btn-sm" onClick={() => go(`/admin/billing/invoices?q=${encodeURIComponent(fullName(student))}`)}>Invoices</button>
         <button className="btn btn-outline btn-sm" onClick={() => go('/admin/calendar')}>Calendar</button>
       </div>
