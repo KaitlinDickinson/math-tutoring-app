@@ -436,7 +436,7 @@ export default function Invoices() {
                   </div></td></tr>
                 )}
                 {paidAhead.length > 0 && (
-                  <tr className="table-section"><td colSpan={9}>Paid in advance <span className="muted">· next month, paid from the parent's quote</span></td></tr>
+                  <tr className="table-section"><td colSpan={9}>Paid in advance <span className="muted">· next month's invoices that are already paid</span></td></tr>
                 )}
                 {paidAhead.map((inv) => row(inv, true))}
               </tbody>
@@ -566,11 +566,24 @@ function Lessons({ inv }) {
   )
 }
 
+// How a paid invoice was paid, so a quote prepayment and a payment recorded
+// with Mark paid (EFT, cash…) can't be mistaken for each other.
+function paidHow(invoice) {
+  const ways = []
+  if (autoPrepayment(invoice) > 0) ways.push('prepayment')
+  invoicePayments(invoice).filter((p) => !p.auto).forEach((p) => {
+    const m = (p.method || '').trim() || 'payment'
+    if (!ways.includes(m)) ways.push(m)
+  })
+  if (ways.length === 0) return 'Paid'
+  return ways[0] === 'prepayment' && ways.length === 1 ? 'Paid from prepayment' : `Paid · ${ways.join(' + ')}`
+}
+
 // One short status, coloured by what needs doing.
 function invoiceStatus(invoice, dueDay) {
   const now = new Date()
   const paidSoFar = totalPaid(invoice)
-  if (invoice.status === 'paid') return { text: autoPrepayment(invoice) > 0 ? 'Paid from prepayment' : 'Paid', tone: 'paid' }
+  if (invoice.status === 'paid') return { text: paidHow(invoice), tone: 'paid' }
   if (invoice.reopened?.added > 0) return { text: `Reopened · ${invoice.reopened.added} added after payment`, tone: 'late' }
   if (paidSoFar > 0) return { text: 'Part paid', tone: 'owed' }
   if (invoice.year === now.getFullYear() && invoice.month === now.getMonth()) return { text: 'Month in progress', tone: 'quiet' }
