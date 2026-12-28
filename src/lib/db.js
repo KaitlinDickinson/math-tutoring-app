@@ -130,6 +130,17 @@ export const addNumberedQuote = (data) => runTransaction(db, async (tx) => {
   return ref.id
 })
 export const updateQuote = (id, data) => updateDoc(doc(db, 'quotes', id), data)
+
+// Next month's quotes are made automatically once per month: the first
+// Billing page to claim the month (settings/autoQuotes) makes them, so a
+// draft Marisa deletes isn't made again. Resolves true if this one claimed it.
+const autoQuotesDoc = doc(db, 'settings', 'autoQuotes')
+export const claimAutoQuotes = (monthKey) => runTransaction(db, async (tx) => {
+  const snap = await tx.get(autoQuotesDoc)
+  if (snap.exists() && snap.data()[monthKey]) return false
+  tx.set(autoQuotesDoc, { [monthKey]: new Date().toISOString() }, { merge: true })
+  return true
+})
 export const deleteQuote = (id) => deleteDoc(doc(db, 'quotes', id))
 
 /**

@@ -366,3 +366,30 @@ test('calendar first: lessons booked in advance give next month\'s quote, and ac
   const s = assertStatementMatches(acc, { year: 2027, month: 1 }, { year: 2027, month: 2 })
   assert.equal(s.closingBalance, 0)
 })
+
+import { monthQuoteFor, longerQuotes, autoQuoteMonth } from './quotes.js'
+
+test('one quote per month: a term quote doesn\'t stop next month\'s quote; a monthly one does', () => {
+  const student = prepaidStudent()
+  const { bookings } = febQuote(0)
+  const feb = monthPeriod(2027, 1)
+  const term = { id: 't', number: 'Q2690', studentId: 's1', status: 'accepted', periodName: 'Term 1', from: '2027-01-13', to: '2027-03-26' }
+  assert.equal(monthQuoteFor([term], 's1', feb), null)
+  assert.deepEqual(longerQuotes([term], 's1', feb).map((x) => x.number), ['Q2690'])
+  const [row] = monthQuoteRows({ students: [student], bookings, quotes: [term], settings: {}, period: feb, today: '2027-01-20' })
+  assert.equal(row.reason, null)
+  assert.equal(row.longer[0].number, 'Q2690')
+  assert.ok(row.draft)
+  const monthly = { id: 'm', number: 'Q2701', studentId: 's1', status: 'sent', from: '2027-02-01', to: '2027-02-28' }
+  assert.equal(monthQuoteRows({ students: [student], bookings, quotes: [term, monthly], settings: {}, period: feb, today: '2027-01-20' })[0].reason, 'has-quote')
+  // A declined monthly quote doesn't count.
+  assert.equal(monthQuoteRows({ students: [student], bookings, quotes: [{ ...monthly, status: 'declined' }], settings: {}, period: feb, today: '2027-01-20' })[0].reason, null)
+})
+
+test('automatic monthly quotes: from the 20th, for next month, unless switched off', () => {
+  assert.equal(autoQuoteMonth('2027-01-19', {}), null)
+  assert.equal(autoQuoteMonth('2027-01-20', {}).key, '2027-02')
+  assert.equal(autoQuoteMonth('2027-12-28', {}).key, '2028-01')
+  assert.equal(autoQuoteMonth('2027-01-15', { quotes: { issueDay: 15 } }).key, '2027-02')
+  assert.equal(autoQuoteMonth('2027-01-25', { quotes: { autoPrepare: false } }), null)
+})

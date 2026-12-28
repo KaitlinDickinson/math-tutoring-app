@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { differenceInCalendarDays } from 'date-fns'
 import {
-  listenStudents, listenSessions, listenBookings, listenInvoices, listenSettings, listenQuotes, addNumberedInvoice, numberExistingInvoices, ensureNumberingScheme, updateInvoice, FIRST_NUMBERED_MONTH
+  listenStudents, listenSessions, listenBookings, listenInvoices, listenSettings, listenQuotes, addNumberedInvoice, addNumberedQuote, claimAutoQuotes, numberExistingInvoices, ensureNumberingScheme, updateInvoice, FIRST_NUMBERED_MONTH
 } from '../lib/db'
 import {
   buildMonthlyInvoice, monthsWithSessions, formatCurrency, formatDate, monthLabel, exportInvoicesCSV, nowStamp,
@@ -10,7 +10,7 @@ import {
   SYNCED_FIELDS, sameSynced, lockedInvoice, todayISO, MIN_PREPAID_LESSONS
 } from '../lib/helpers'
 import {
-  isPrepaid, prepaidAllocations, withPrepayment, autoPrepayment, prepaidBalance, PREPAID_ISSUE_DAY
+  isPrepaid, prepaidAllocations, withPrepayment, autoPrepayment, prepaidBalance, PREPAID_ISSUE_DAY, autoQuoteMonth, monthQuoteRows
 } from '../lib/quotes'
 import QuotesTab from '../components/quotes/QuotesTab'
 import InvoiceView from '../components/InvoiceView'
@@ -47,6 +47,7 @@ export default function Invoices() {
   const [bookings, setBookings] = useState(null)
   const [invoices, setInvoices] = useState(null)
   const [settings, setSettings] = useState({})
+  const [settingsReady, setSettingsReady] = useState(false)
   const [quotes, setQuotes] = useState(null)
   const [tab, setTab] = useState('outstanding')
   const today = new Date()
@@ -62,7 +63,7 @@ export default function Invoices() {
     const u2 = listenSessions(setSessions)
     const u3 = listenInvoices(setInvoices)
     const u4 = listenBookings(setBookings)
-    const u5 = listenSettings(setSettings)
+    const u5 = listenSettings((s) => { setSettings(s); setSettingsReady(true) })
     const u6 = listenQuotes(setQuotes)
     // Fetch the PDF library early so opening an invoice doesn't wait for it.
     import('html2pdf.js').catch(() => {})
@@ -192,6 +193,26 @@ export default function Invoices() {
       })
     })
   }, [loaded, numberingReady, invoiceByKey, quotes, students]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // From the 20th, next month's quotes are made by themselves for every
+  // prepaid student who doesn't have one (see monthQuoteRows), once a month.
+  const autoQuotesTried = useRef(false)
+  useEffect(() => {
+    if (!loaded || !settingsReady || autoQuotesTried.current) return
+    autoQuotesTried.current = true
+    const period = autoQuoteMonth(todayISO(), settings)
+    if (!period) return
+    const rows = monthQuoteRows({ students, bookings, quotes, settings, period, today: todayISO() }).filter((r) => r.draft && r.prepaid)
+    if (rows.length === 0) return
+    claimAutoQuotes(period.key)
+      .then(async (claimed) => {
+        if (!claimed) return
+        for (const r of rows) {
+          await addNumberedQuote({ ...r.draft, status: 'draft', payments: [], createdAt: nowStamp(), prepared: true, autoPrepared: true })
+        }
+      })
+      .catch((err) => console.error("Making next month's quotes failed:", err))
+  }, [loaded, settingsReady]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Invoices from October 2026 onward without a number get one: month by
   // month, in student-name order, all in one transaction.

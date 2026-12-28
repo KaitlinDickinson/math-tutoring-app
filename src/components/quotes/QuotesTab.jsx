@@ -84,6 +84,10 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
     return { student: s, balance, left, owing, note, low: !!note }
   }).sort((a, b) => (b.low - a.low) || fullName(a.student).localeCompare(fullName(b.student))), [students, invoices, quotes])
 
+  // Drafts made automatically on the 20th that haven't been sent yet.
+  const autoDrafts = quotes.filter((x) => x.autoPrepared && x.status === 'draft')
+  const autoMonthName = autoDrafts[0]?.periodName?.split(' ')[0] || 'next month'
+
   const viewing = viewingId && quotes.find((x) => x.id === viewingId)
   const lowCount = prepaidRows.filter((r) => r.low).length
 
@@ -110,6 +114,15 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
       </div>
 
       {message && <div className="settings-message ok" style={{ margin: '0 0 12px' }}>{message}</div>}
+      {autoDrafts.length > 0 && !message && (
+        <div className="settings-message ok auto-quotes-note">
+          <span>
+            <strong>{autoDrafts.length} quote{autoDrafts.length === 1 ? '' : 's'} for {autoMonthName} {autoDrafts.length === 1 ? 'was' : 'were'} made automatically.</strong>{' '}
+            Open each one to check it, then send it on WhatsApp.
+          </span>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => { setFilter('outstanding'); setMonth(autoDrafts[0].from.slice(0, 7)) }}>Show them</button>
+        </div>
+      )}
 
       <div className="panel" style={{ marginBottom: 22 }} data-tour="quotes-table">
         <div className="table-scroll">

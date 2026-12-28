@@ -71,7 +71,7 @@ export default function PrepareQuotesModal({ students, bookings, quotes, setting
       </>}
     >
       <p className="muted" style={{ marginTop: 0 }}>
-        Made from the lessons on the calendar that month, or, if a prepaid student has nothing booked yet, from last month's lessons. Public holidays and closed days are left out.
+        One quote per student for the month, made from the lessons on the calendar, or, if a prepaid student has nothing booked yet, from last month's lessons. Public holidays and closed days are left out. From the 20th, these are made automatically.
       </p>
       <div className="cal-toggle" role="group" aria-label="Which month" style={{ marginBottom: 14 }}>
         {periods.map((p) => (
@@ -105,6 +105,7 @@ export default function PrepareQuotesModal({ students, bookings, quotes, setting
                     {r.slots.length ? lessonText(r.slots) : <span className="muted">Nothing on the calendar, and no earlier lessons to copy</span>}
                     {r.source === 'calendar' && <div className="muted">From the calendar</div>}
                     {r.source === 'usual' && <div className="muted">Same as last month</div>}
+                    {r.longer?.length > 0 && <div className="muted">Also on {r.longer.map((x) => `${x.number}${x.periodName ? ` · ${x.periodName}` : ''}`).join(', ')}</div>}
                   </td>
                   <td>{r.draft ? r.draft.lessonCount : ''}</td>
                   <td className="num">

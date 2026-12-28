@@ -162,6 +162,18 @@ export const quoteFor = (quotes, studentId, period) => (quotes || []).find((x) =
   x.studentId === studentId && x.status !== 'declined' && x.from <= period.to && x.to >= period.from) || null
 
 /**
+ * The student's own quote for this month (not declined): one that starts
+ * and ends inside it. Every student gets one each month, so a longer quote
+ * (a term, say) doesn't count; see `longerQuotes`.
+ */
+export const monthQuoteFor = (quotes, studentId, period) => (quotes || []).find((x) =>
+  x.studentId === studentId && x.status !== 'declined' && x.from >= period.from && x.to <= period.to) || null
+
+/** Quotes (not declined) running over several months that include this one. */
+export const longerQuotes = (quotes, studentId, period) => (quotes || []).filter((x) =>
+  x.studentId === studentId && x.status !== 'declined' && x.from <= period.to && x.to >= period.from && (x.from < period.from || x.to > period.to))
+
+/**
  * A ready-made quote for one student and one month, from their usual
  * lessons, with closed days left out and their bursary and discount: the
  * same data the quote editor saves. Null when there are no lessons.
@@ -245,8 +257,10 @@ export function calendarQuoteParts(lessonsOnCal, period, settings) {
  *   those lessons (`source: 'calendar'`), whether they prepay or not;
  * - a prepaid student with nothing on the calendar yet gets last month's
  *   usual lessons (`source: 'usual'`), carried on when it's accepted.
- * `reason` says why there's no quote: 'has-quote' (with `existing`) or
- * 'no-lessons'. Students who pay monthly and have no lessons are left out.
+ * `reason` says why there's no quote: 'has-quote' (their quote for this
+ * month, `existing`) or 'no-lessons'. A longer quote that runs over this
+ * month doesn't stop a new one; it's listed in `longer`. Students who pay
+ * monthly and have no lessons are left out.
  */
 export function monthQuoteRows({ students, bookings, quotes, settings, period, today }) {
   const name = (s) => `${s.firstName} ${s.lastName}`.trim()
@@ -254,7 +268,8 @@ export function monthQuoteRows({ students, bookings, quotes, settings, period, t
     .filter((s) => !s.archived)
     .map((student) => {
       const prepaid = isPrepaid(student)
-      const existing = quoteFor(quotes, student.id, period)
+      const existing = monthQuoteFor(quotes, student.id, period)
+      const longer = longerQuotes(quotes, student.id, period)
       const onCal = calendarLessons(student, bookings, period)
       let slots = []
       let draft = null
@@ -271,7 +286,7 @@ export function monthQuoteRows({ students, bookings, quotes, settings, period, t
       } else {
         return null
       }
-      return { student, prepaid, slots, existing, draft, source, reason: existing ? 'has-quote' : draft ? null : 'no-lessons' }
+      return { student, prepaid, slots, existing, longer, draft, source, reason: existing ? 'has-quote' : draft ? null : 'no-lessons' }
     })
     .filter(Boolean)
     .sort((a, b) => (!!a.reason - !!b.reason) || (b.prepaid - a.prepaid) || name(a.student).localeCompare(name(b.student)))
@@ -586,6 +601,19 @@ export function paidLessonsAhead(invoices, quotes, studentId, today) {
 }
 
 export const LOW_BALANCE_LESSONS = 2
+
+/**
+ * Next month's quotes are made by themselves from the issue day (the 20th)
+ * unless switched off in Settings: the month to make them for, or null.
+ */
+export function autoQuoteMonth(today, settings) {
+  if (settings?.quotes?.autoPrepare === false) return null
+  const issueDay = Number(settings?.quotes?.issueDay) || PREPAID_ISSUE_DAY
+  const d = parseISO(today)
+  if (d.getDate() < issueDay) return null
+  const next = new Date(d.getFullYear(), d.getMonth() + 1, 1)
+  return monthPeriod(next.getFullYear(), next.getMonth())
+}
 
 /** From this day of the month, prepaid students' invoices for next month are made. */
 export const PREPAID_ISSUE_DAY = 20

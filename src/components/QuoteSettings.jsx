@@ -50,6 +50,7 @@ export default function QuoteSettings() {
           discountPercent: Number(quotes.discountPercent) || 0,
           minLessons: quotes.minLessons === '' || quotes.minLessons == null ? MIN_PREPAID_LESSONS : Number(quotes.minLessons),
           issueDay: Math.min(28, Math.max(1, Number(quotes.issueDay) || PREPAID_ISSUE_DAY)),
+          autoPrepare: quotes.autoPrepare !== false,
           note: quotes.note || '',
           whatsappMessage: quotes.whatsappMessage || DEFAULT_QUOTE_MESSAGE
         }
@@ -124,6 +125,10 @@ export default function QuoteSettings() {
               <span className="field-hint">Day of the month. It's due on the 1st.</span>
             </div>
           </div>
+          <label className="checkbox-row" style={{ marginTop: 6 }}>
+            <input type="checkbox" checked={quotes.autoPrepare !== false} onChange={(e) => setQ('autoPrepare', e.target.checked)} />
+            <span>Make next month's quotes automatically on that day <span className="muted">(prepaid students; you check and send each one)</span></span>
+          </label>
         </div>
       </section>
 
