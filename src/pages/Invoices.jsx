@@ -235,6 +235,14 @@ export default function Invoices() {
     return { list, total, inProgress, ahead }
   }, [allOutstanding, q])
 
+  // Prepaid invoices for months still to come that are already paid (from a
+  // quote paid in advance): not owed, so not above, but listed so they can
+  // be found without paging to next month.
+  const paidAhead = useMemo(() => [...invoiceByKey.values()]
+    .filter((inv) => inv.status === 'paid' && inv.prepaid && isFutureMonth(inv) && matches(inv.studentName, inv.invoiceNumber))
+    .sort((a, b) => (a.year - b.year) || (a.month - b.month) || a.studentName.localeCompare(b.studentName)),
+  [invoiceByKey, q]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // By month: every student with sessions or bookings that month.
   const monthRows = useMemo(() => {
     if (!loaded) return []
@@ -426,6 +434,35 @@ export default function Invoices() {
               </table>
             </div>
           </div>
+
+          {paidAhead.length > 0 && (
+            <>
+              <h3 style={{ margin: '24px 0 4px' }}>Paid in advance</h3>
+              <p className="muted" style={{ marginTop: 0 }}>Next month's invoices for prepaid students, already paid from their quote.</p>
+              <div className="panel">
+                <div className="table-scroll">
+                  <table className="ledger invoice-table">
+                    <thead>
+                      <tr><th>Invoice no.</th><th>Student</th><th>Month</th><th>Sessions</th><th>Amount</th><th>Status</th><th /></tr>
+                    </thead>
+                    <tbody>
+                      {paidAhead.map((inv) => (
+                        <InvoiceRow
+                          key={inv.id}
+                          invoice={inv}
+                          showMonth
+                          showStatus
+                          onOpen={() => setViewing(inv)}
+                          onMarkPaid={() => setMarkingPaid(inv)}
+                          onEdit={() => setEditing({ studentId: inv.studentId, year: inv.year, month: inv.month })}
+                        />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
         </>
       ) : (
         <>
