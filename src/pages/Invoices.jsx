@@ -18,11 +18,27 @@ import MarkPaidModal from '../components/MarkPaidModal'
 import InvoiceEditor from '../components/InvoiceEditor'
 import StatementModal from '../components/StatementModal'
 import useOnlineAttendance from '../lib/useOnlineAttendance'
+import useColumnOrder from '../lib/useColumnOrder'
 
 const TABS = [
   { key: 'outstanding', label: 'Outstanding' },
   { key: 'month', label: 'By month' }
 ]
+
+// The invoice tables' columns, in their starting order; Marisa can drag them
+// into her own (saved in Settings as invoiceColumnOrder). By month has no Month column.
+const INVOICE_COLUMNS = {
+  number: { label: 'No.' },
+  quote: { label: 'Quote' },
+  student: { label: 'Student' },
+  month: { label: 'Month' },
+  lessons: { label: 'Lessons' },
+  amount: { label: 'Amount owed', num: true },
+  prepaid: { label: 'Prepaid', num: true },
+  outstanding: { label: 'Outstanding', num: true },
+  status: { label: 'Status' }
+}
+const INVOICE_COLUMN_ORDER = Object.keys(INVOICE_COLUMNS)
 
 const keyOf = (studentId, year, month) => `${studentId}-${year}-${month}`
 
@@ -48,6 +64,7 @@ export default function Invoices() {
   const [invoices, setInvoices] = useState(null)
   const [settings, setSettings] = useState({})
   const [settingsReady, setSettingsReady] = useState(false)
+  const invCols = useColumnOrder('invoiceColumnOrder', INVOICE_COLUMN_ORDER, settings.invoiceColumnOrder)
   const [quotes, setQuotes] = useState(null)
   const [tab, setTab] = useState('outstanding')
   const today = new Date()
@@ -390,10 +407,23 @@ export default function Invoices() {
   const openEditor = (studentId, year, month) => { setViewing(null); setEditing({ studentId, year, month }) }
   const dueDay = settings.billing?.dueDay
   const openQuote = (x) => navigate(`/admin/billing/quotes?open=${x.id}`)
+  const monthCols = invCols.order.filter((k) => k !== 'month')
+  const headRow = (cols) => (
+    <tr>
+      {cols.map((k) => <th key={k} {...invCols.thProps(k, INVOICE_COLUMNS[k].num ? 'num' : '')}>{INVOICE_COLUMNS[k].label}</th>)}
+      <th />
+    </tr>
+  )
+  const columnHint = (
+    <p className="table-hint">
+      Drag a column heading to move it.
+      {!invCols.isDefault && <> <button type="button" className="btn-link" onClick={invCols.reset}>Reset column order</button></>}
+    </p>
+  )
   // Paid so far towards the invoices on the Outstanding tab (part payments, and the ones paid in advance).
   const paidOnPage = [...outstanding.list, ...paidAhead].reduce((sum, inv) => sum + Math.min(totalPaid(inv), inv.total), 0)
   const row = (inv, showMonth) => (
-    <InvoiceRow key={inv.id} invoice={inv} showMonth={showMonth} dueDay={dueDay} quotes={invoiceQuotes(inv, quotes)} onOpenQuote={openQuote} onOpen={() => setViewing(inv)} onMarkPaid={() => setMarkingPaid(inv)} />
+    <InvoiceRow key={inv.id} invoice={inv} columns={showMonth ? invCols.order : monthCols} dueDay={dueDay} quotes={invoiceQuotes(inv, quotes)} onOpenQuote={openQuote} onOpen={() => setViewing(inv)} onMarkPaid={() => setMarkingPaid(inv)} />
   )
 
   return (
@@ -459,17 +489,17 @@ export default function Invoices() {
           <div className="table-scroll">
             <table className="ledger invoice-ledger">
               <thead>
-                <tr><th>No.</th><th>Quote</th><th>Student</th><th>Month</th><th>Lessons</th><th className="num">Amount owed</th><th className="num">Prepaid</th><th className="num">Outstanding</th><th>Status</th><th /></tr>
+                {headRow(invCols.order)}
               </thead>
               <tbody>
                 {outstanding.list.map((inv) => row(inv, true))}
                 {outstanding.list.length === 0 && (
-                  <tr><td colSpan={10}><div className="empty-state">
+                  <tr><td colSpan={invCols.order.length + 1}><div className="empty-state">
                     {q ? `No outstanding invoices for "${query.trim()}".` : 'Nobody owes anything right now.'}
                   </div></td></tr>
                 )}
                 {paidAhead.length > 0 && (
-                  <tr className="table-section"><td colSpan={10}>Paid in advance <span className="muted">· next month's invoices that are already paid</span></td></tr>
+                  <tr className="table-section"><td colSpan={invCols.order.length + 1}>Paid in advance <span className="muted">· next month's invoices that are already paid</span></td></tr>
                 )}
                 {paidAhead.map((inv) => row(inv, true))}
               </tbody>
@@ -481,20 +511,18 @@ export default function Invoices() {
           <div className="table-scroll">
             <table className="ledger invoice-ledger">
               <thead>
-                <tr><th>No.</th><th>Quote</th><th>Student</th><th>Lessons</th><th className="num">Amount owed</th><th className="num">Prepaid</th><th className="num">Outstanding</th><th>Status</th><th /></tr>
+                {headRow(monthCols)}
               </thead>
               <tbody>
                 {monthRows.map(({ student, invoice, preview }) => (
                   invoice ? row(invoice, false) : (
                     <tr key={student.id} className="invoice-row invoice-row-empty" onClick={() => openEditor(student.id, cursor.year, cursor.month)}>
-                      <td className="inv-no">—</td>
-                      <td className="muted">—</td>
-                      <td>{preview.studentName}</td>
-                      <td><Lessons inv={preview} /></td>
-                      <td className="num">—</td>
-                      <td className="num">—</td>
-                      <td className="num">—</td>
-                      <td>Nothing to bill</td>
+                      {monthCols.map((k) => (
+                        k === 'student' ? <td key={k}>{preview.studentName}</td>
+                          : k === 'lessons' ? <td key={k}><Lessons inv={preview} /></td>
+                            : k === 'status' ? <td key={k}>Nothing to bill</td>
+                              : <td key={k} className={INVOICE_COLUMNS[k].num ? 'num' : k === 'number' ? 'inv-no' : 'muted'}>—</td>
+                      ))}
                       <td className="row-actions">
                         <button type="button" className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); openEditor(student.id, cursor.year, cursor.month) }}>Edit</button>
                       </td>
@@ -502,7 +530,7 @@ export default function Invoices() {
                   )
                 ))}
                 {monthRows.length === 0 && (
-                  <tr><td colSpan={9}><div className="empty-state">
+                  <tr><td colSpan={monthCols.length + 1}><div className="empty-state">
                     {q
                       ? `No invoices for "${query.trim()}" in ${monthLabel(cursor.year, cursor.month)}.`
                       : `No lessons in ${monthLabel(cursor.year, cursor.month)}.`}
@@ -512,11 +540,14 @@ export default function Invoices() {
               {monthTotals.billed > 0 && (
                 <tfoot>
                   <tr>
-                    <td colSpan={4}>Total for {monthLabel(cursor.year, cursor.month)}</td>
-                    <td className="num">{formatCurrency(monthTotals.billed)}</td>
-                    <td className="num">{formatCurrency(monthTotals.prepaid)}</td>
-                    <td className={monthTotals.unpaid > 0 ? 'num status-owed' : 'num'}>{formatCurrency(monthTotals.unpaid)}</td>
-                    <td colSpan={2} />
+                    {monthCols.map((k) => (
+                      k === 'student' ? <td key={k}>Total for {monthLabel(cursor.year, cursor.month)}</td>
+                        : k === 'amount' ? <td key={k} className="num">{formatCurrency(monthTotals.billed)}</td>
+                          : k === 'prepaid' ? <td key={k} className="num">{formatCurrency(monthTotals.prepaid)}</td>
+                            : k === 'outstanding' ? <td key={k} className={monthTotals.unpaid > 0 ? 'num status-owed' : 'num'}>{formatCurrency(monthTotals.unpaid)}</td>
+                              : <td key={k} />
+                    ))}
+                    <td />
                   </tr>
                 </tfoot>
               )}
@@ -524,6 +555,7 @@ export default function Invoices() {
           </div>
         </div>
       )}
+      {columnHint}
 
       {liveViewing && (
         <InvoiceView
@@ -630,30 +662,37 @@ function invoiceStatus(invoice, dueDay) {
 
 // One line per invoice. The whole row opens it (Edit and Payments are in
 // there); unpaid ones also get Mark paid right on the row.
-function InvoiceRow({ invoice, showMonth, dueDay, quotes = [], onOpenQuote, onOpen, onMarkPaid }) {
+function InvoiceRow({ invoice, columns, dueDay, quotes = [], onOpenQuote, onOpen, onMarkPaid }) {
   const paid = invoice.status === 'paid'
   const status = invoiceStatus(invoice, dueDay)
   const prepaid = autoPrepayment(invoice)
   const owed = amountOwed(invoice)
   const stop = (fn) => (e) => { e.stopPropagation(); fn() }
-  return (
-    <tr className="invoice-row" onClick={onOpen}>
-      <td className="inv-no">{invoice.invoiceNumber || '—'}</td>
-      <td>
+  const cell = {
+    number: <td key="number" className="inv-no">{invoice.invoiceNumber || '—'}</td>,
+    quote: (
+      <td key="quote">
         {quotes.length
           ? quotes.map((x) => <div key={x.id}><button type="button" className="row-link quote-link" title="Open this quote" onClick={stop(() => onOpenQuote(x))}>{x.number}</button></div>)
           : <span className="muted">—</span>}
       </td>
-      <td>
+    ),
+    student: (
+      <td key="student">
         <button type="button" className="row-link" onClick={stop(onOpen)}>{invoice.studentName}</button>
         {invoice.prepaid && <span className="row-tag">Prepaid</span>}
       </td>
-      {showMonth && <td>{monthLabel(invoice.year, invoice.month)}</td>}
-      <td><Lessons inv={invoice} /></td>
-      <td className="num">{formatCurrency(invoice.total)}</td>
-      <td className="num">{prepaid > 0 ? formatCurrency(prepaid) : <span className="muted">—</span>}</td>
-      <td className="num">{owed > 0 ? <strong>{formatCurrency(owed)}</strong> : <span className="muted">—</span>}</td>
-      <td><span className={`status-text status-${status.tone}`}>{status.text}</span></td>
+    ),
+    month: <td key="month">{monthLabel(invoice.year, invoice.month)}</td>,
+    lessons: <td key="lessons"><Lessons inv={invoice} /></td>,
+    amount: <td key="amount" className="num">{formatCurrency(invoice.total)}</td>,
+    prepaid: <td key="prepaid" className="num">{prepaid > 0 ? formatCurrency(prepaid) : <span className="muted">—</span>}</td>,
+    outstanding: <td key="outstanding" className="num">{owed > 0 ? <strong>{formatCurrency(owed)}</strong> : <span className="muted">—</span>}</td>,
+    status: <td key="status"><span className={`status-text status-${status.tone}`}>{status.text}</span></td>
+  }
+  return (
+    <tr className="invoice-row" onClick={onOpen}>
+      {columns.map((k) => cell[k])}
       <td className="row-actions">
         {!paid && (
           <button type="button" className="btn btn-accent btn-sm" onClick={stop(onMarkPaid)}>

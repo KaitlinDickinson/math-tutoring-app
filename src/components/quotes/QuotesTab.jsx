@@ -4,9 +4,26 @@ import QuoteEditor from './QuoteEditor'
 import QuoteView from './QuoteView'
 import AcceptQuoteModal, { QuotePaymentsModal } from './AcceptQuoteModal'
 import PrepareQuotesModal from './PrepareQuotesModal'
+import useColumnOrder from '../../lib/useColumnOrder'
 import { updateQuote } from '../../lib/db'
 import { formatCurrency, formatDate, todayISO, monthLabel } from '../../lib/helpers'
 import { quoteState, quoteProgress, quoteInvoices, lessonsLeftNote, monthPeriod, monthQuoteRows } from '../../lib/quotes'
+
+// The quotes table's columns, in their starting order; Marisa can drag
+// them into her own (saved in Settings as quoteColumnOrder).
+const QUOTE_COLUMNS = {
+  number: 'Quote no.',
+  student: 'Student',
+  period: 'Period',
+  lessons: 'Lessons',
+  total: 'Total',
+  paidFor: 'Lessons paid for',
+  balance: 'Prepaid balance remaining',
+  owed: 'Still owed',
+  invoices: 'Invoice no.',
+  status: 'Status'
+}
+const QUOTE_COLUMN_ORDER = Object.keys(QUOTE_COLUMNS)
 
 const FILTERS = [
   { key: 'all', label: 'All quotes' },
@@ -19,6 +36,7 @@ const FILTERS = [
 // quote straight away, e.g. from the Students page or a registration.
 export default function QuotesTab({ quotes, students, bookings, invoices, settings, startNew, onStarted, openQuoteId, onOpened }) {
   const navigate = useNavigate()
+  const columns = useColumnOrder('quoteColumnOrder', QUOTE_COLUMN_ORDER, settings?.quoteColumnOrder)
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
   const [month, setMonth] = useState('all') // 'all' or 'yyyy-MM'
@@ -113,7 +131,12 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
       <div className="panel" data-tour="quotes-table">
         <div className="table-scroll">
           <table className="ledger invoice-table">
-            <thead><tr><th>Quote no.</th><th>Student</th><th>Period</th><th>Lessons</th><th>Total</th><th>Lessons paid for</th><th>Prepaid balance remaining</th><th>Still owed</th><th>Invoice no.</th><th>Status</th><th /></tr></thead>
+            <thead>
+              <tr>
+                {columns.order.map((key) => <th key={key} {...columns.thProps(key)}>{QUOTE_COLUMNS[key]}</th>)}
+                <th />
+              </tr>
+            </thead>
             <tbody>
               {list.map((x) => {
                 const st = quoteState(x)
@@ -121,23 +144,27 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
                 // The lessons-left warning, while the quote's month is running.
                 const note = pr.paidFor > 0 && x.from <= today && x.to >= today ? lessonsLeftNote(pr.left, pr.owed) : null
                 const expired = x.status !== 'accepted' && x.validUntil && x.validUntil < new Date().toISOString().slice(0, 10)
-                return (
-                  <tr key={x.id} className="invoice-row" onClick={() => setViewingId(x.id)}>
-                    <td>{x.number}</td>
-                    <td><button type="button" className="row-link" onClick={(e) => { e.stopPropagation(); setViewingId(x.id) }}>{x.studentName}</button>
+                const cell = {
+                  number: <td key="number">{x.number}</td>,
+                  student: (
+                    <td key="student"><button type="button" className="row-link" onClick={(e) => { e.stopPropagation(); setViewingId(x.id) }}>{x.studentName}</button>
                       {!x.studentId && <div className="muted">Not registered yet</div>}
                       {x.bursaryPercent > 0 && <div className="muted">Bursary {x.bursaryPercent}%</div>}
                     </td>
-                    <td>{x.periodName || ''}<div className="muted">{formatDate(x.from, 'd MMM')} – {formatDate(x.to, 'd MMM yyyy')}</div></td>
-                    <td>{x.lessonCount}</td>
-                    <td><strong>{formatCurrency(x.total)}</strong></td>
-                    <td>
+                  ),
+                  period: <td key="period">{x.periodName || ''}<div className="muted">{formatDate(x.from, 'd MMM')} – {formatDate(x.to, 'd MMM yyyy')}</div></td>,
+                  lessons: <td key="lessons">{x.lessonCount}</td>,
+                  total: <td key="total"><strong>{formatCurrency(x.total)}</strong></td>,
+                  paidFor: (
+                    <td key="paidFor">
                       {pr.paidFor > 0 ? `${pr.paidFor} of ${x.lessonCount}` : <span className="muted">None yet</span>}
                       {note && <div className={`status-text status-${note.tone}`}>{note.text}</div>}
                     </td>
-                    <td>{pr.balance > 0 ? formatCurrency(pr.balance) : <span className="muted">{formatCurrency(0)}</span>}</td>
-                    <td>{pr.owed > 0 && st.key !== 'draft' ? <span className="overdue">{formatCurrency(pr.owed)}</span> : <span className="muted">{st.key === 'draft' ? 'Not sent yet' : 'Nothing'}</span>}</td>
-                    <td onClick={(e) => e.stopPropagation()}>
+                  ),
+                  balance: <td key="balance">{pr.balance > 0 ? formatCurrency(pr.balance) : <span className="muted">{formatCurrency(0)}</span>}</td>,
+                  owed: <td key="owed">{pr.owed > 0 && st.key !== 'draft' ? <span className="overdue">{formatCurrency(pr.owed)}</span> : <span className="muted">{st.key === 'draft' ? 'Not sent yet' : 'Nothing'}</span>}</td>,
+                  invoices: (
+                    <td key="invoices" onClick={(e) => e.stopPropagation()}>
                       {x.status !== 'accepted' ? <span className="muted">—</span>
                         : quoteInvoices(x, invoices).length
                           ? quoteInvoices(x, invoices).map((inv) => (
@@ -148,9 +175,16 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
                           ))
                           : <span className="muted">Not made yet</span>}
                     </td>
-                    <td><span className={`badge ${st.badge}`} title={st.hint}><span className="badge-dot" />{st.label}</span>
+                  ),
+                  status: (
+                    <td key="status"><span className={`badge ${st.badge}`} title={st.hint}><span className="badge-dot" />{st.label}</span>
                       {expired && <div className="walkin-note">Past its valid date</div>}
                     </td>
+                  )
+                }
+                return (
+                  <tr key={x.id} className="invoice-row" onClick={() => setViewingId(x.id)}>
+                    {columns.order.map((key) => cell[key])}
                     <td className="row-actions" onClick={(e) => e.stopPropagation()}>
                       {x.status !== 'accepted'
                         ? <button className="btn btn-accent btn-sm" onClick={() => setAccepting(x)}>Accept</button>
@@ -161,7 +195,7 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
                 )
               })}
               {list.length === 0 && (
-                <tr><td colSpan={11}><div className="empty-state">
+                <tr><td colSpan={columns.order.length + 1}><div className="empty-state">
                   {q ? `No quotes match "${query.trim()}"${monthName ? ` in ${monthName}` : ''}.`
                     : filter === 'approved' ? `No approved quotes${monthName ? ` for ${monthName}` : ' yet'}.`
                       : filter === 'outstanding' ? `Every quote${monthName ? ` for ${monthName}` : ''} has been paid.`
@@ -172,6 +206,10 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
           </table>
         </div>
       </div>
+      <p className="table-hint">
+        Drag a column heading to move it.
+        {!columns.isDefault && <> <button type="button" className="btn-link" onClick={columns.reset}>Reset column order</button></>}
+      </p>
 
       {editing && (
         <QuoteEditor
