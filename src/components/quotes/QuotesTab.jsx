@@ -144,26 +144,31 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
         </div>
       </div>
 
-      <h3 style={{ marginBottom: 4 }} data-tour="prepaid-students">Prepaid students{lowCount > 0 && <span className="tab-count">{lowCount} need{lowCount === 1 ? 's' : ''} attention</span>}</h3>
-      <p className="muted" style={{ marginTop: 0 }}>Lessons each prepaid student has paid for that haven't happened yet. A warning shows at 2 lessons left, then 1.</p>
-      <div className="panel">
-        <div className="table-scroll">
-          <table className="ledger">
-            <thead><tr><th>Student</th><th>Paid lessons still to come</th><th>Prepaid balance remaining</th><th>Still owed</th></tr></thead>
-            <tbody>
-              {prepaidRows.map((r) => (
-                <tr key={r.student.id}>
-                  <td><strong>{fullName(r.student)}</strong>{r.student.bursary?.percent > 0 && <div className="muted">Bursary {r.student.bursary.percent}%</div>}</td>
-                  <td>{r.left}{r.note && <span className={`status-text status-${r.note.tone}`} style={{ marginLeft: 12 }}>{r.note.text}</span>}</td>
-                  <td>{r.balance > 0 ? formatCurrency(r.balance) : <span className="muted">{formatCurrency(0)}</span>}</td>
-                  <td>{r.owing > 0 ? <span className="overdue">{formatCurrency(r.owing)}</span> : <span className="muted">Nothing</span>}</td>
-                </tr>
-              ))}
-              {prepaidRows.length === 0 && <tr><td colSpan={4}><div className="empty-state">Nobody is on a prepaid plan yet. Accepting a quote moves a student onto one.</div></td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {/* Prepaid students: on All quotes only. */}
+      {filter === 'all' && (
+        <>
+          <h3 style={{ marginBottom: 4 }} data-tour="prepaid-students">Prepaid students{lowCount > 0 && <span className="tab-count">{lowCount} need{lowCount === 1 ? 's' : ''} attention</span>}</h3>
+          <p className="muted" style={{ marginTop: 0 }}>Lessons each prepaid student has paid for that haven't happened yet. A warning shows at 2 lessons left, then 1.</p>
+          <div className="panel">
+            <div className="table-scroll">
+              <table className="ledger">
+                <thead><tr><th>Student</th><th>Paid lessons still to come</th><th>Prepaid balance remaining</th><th>Still owed</th></tr></thead>
+                <tbody>
+                  {prepaidRows.map((r) => (
+                    <tr key={r.student.id}>
+                      <td><strong>{fullName(r.student)}</strong>{r.student.bursary?.percent > 0 && <div className="muted">Bursary {r.student.bursary.percent}%</div>}</td>
+                      <td>{r.left}{r.note && <span className={`status-text status-${r.note.tone}`} style={{ marginLeft: 12 }}>{r.note.text}</span>}</td>
+                      <td>{r.balance > 0 ? formatCurrency(r.balance) : <span className="muted">{formatCurrency(0)}</span>}</td>
+                      <td>{r.owing > 0 ? <span className="overdue">{formatCurrency(r.owing)}</span> : <span className="muted">Nothing</span>}</td>
+                    </tr>
+                  ))}
+                  {prepaidRows.length === 0 && <tr><td colSpan={4}><div className="empty-state">Nobody is on a prepaid plan yet. Accepting a quote moves a student onto one.</div></td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
 
       {editing && (
         <QuoteEditor
