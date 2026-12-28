@@ -16,7 +16,7 @@ const fromInput = (v) => ({ year: Number(v.slice(0, 4)), month: Number(v.slice(5
 // lessons up front" switches the same setting as the invoice editor on every
 // month from this one to the "To" month, so invoices and statement agree.
 // `asPage` shows it as the Billing > Statements page instead of a pop-up.
-export default function StatementModal({ students, invoices, sessions, bookings, settings, onCreateInvoice, onClose, asPage, initialStudentId }) {
+export default function StatementModal({ students, invoices, quotes = [], sessions, bookings, settings, onCreateInvoice, onClose, asPage, initialStudentId }) {
   const today = new Date()
   const [query, setQuery] = useState('')
   const [studentId, setStudentId] = useState(initialStudentId || null)
@@ -46,8 +46,8 @@ export default function StatementModal({ students, invoices, sessions, bookings,
 
   const statement = useMemo(() => {
     if (!student || !validRange) return null
-    return buildStatement(invoices.filter((inv) => inv.studentId === student.id), from, to)
-  }, [student, invoices, fromValue, toValue]) // eslint-disable-line react-hooks/exhaustive-deps
+    return buildStatement(invoices.filter((inv) => inv.studentId === student.id), from, to, quotes.filter((q) => q.studentId === student.id))
+  }, [student, invoices, quotes, fromValue, toValue]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Months from this one to the "To" month: the ones up-front billing covers.
   const monthNo = (ym) => ym.year * 12 + ym.month

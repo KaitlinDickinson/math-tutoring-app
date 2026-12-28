@@ -6,13 +6,12 @@ import { saPublicHolidays, DEFAULT_QUOTE_MESSAGE, DEFAULT_QUOTE_VALID_DAYS, QUOT
 let nextKey = 0
 const key = () => `t${nextKey++}`
 
-// Settings > Quotes & terms: set up once a year. Term dates give quotes their
-// one-tap periods; closure days and public holidays are left out of quotes
-// and skipped on the bookings a quote makes.
+// Settings > Quotes: closed days and public holidays (left out of quotes and
+// skipped on the bookings a quote makes), prepaid billing and quote defaults.
+// Term dates saved by earlier versions are kept as they were.
 export default function QuoteSettings() {
   const year = new Date().getMonth() >= 9 ? new Date().getFullYear() + 1 : new Date().getFullYear()
   const [loaded, setLoaded] = useState(false)
-  const [terms, setTerms] = useState([])
   const [closures, setClosures] = useState([])
   const [openHolidays, setOpenHolidays] = useState([])
   const [quotes, setQuotes] = useState({})
@@ -24,7 +23,6 @@ export default function QuoteSettings() {
 
   useEffect(() => listenSettings((s) => {
     if (dirty) return
-    setTerms((s.terms || []).map((t) => ({ ...t, key: key() })))
     setClosures((s.closures || []).map((c) => ({ ...c, key: key() })))
     setOpenHolidays(s.openHolidays || [])
     setQuotes(s.quotes || {})
@@ -32,24 +30,19 @@ export default function QuoteSettings() {
   }), [dirty])
 
   const touch = (fn) => (...args) => { setDirty(true); fn(...args) }
-  const patchTerm = touch((k, patch) => setTerms((l) => l.map((t) => (t.key === k ? { ...t, ...patch } : t))))
   const patchClosure = touch((k, patch) => setClosures((l) => l.map((c) => (c.key === k ? { ...c, ...patch } : c))))
   const setQ = touch((k, v) => setQuotes((q) => ({ ...q, [k]: v })))
   const toggleOpen = touch((date) => setOpenHolidays((l) => (l.includes(date) ? l.filter((d) => d !== date) : [...l, date])))
 
-  const addTerm = touch(() => setTerms((l) => [...l, { key: key(), name: `Term ${l.length + 1}`, start: '', end: '' }]))
   const addClosure = touch(() => setClosures((l) => [...l, { key: key(), date: '', endDate: '', label: '' }]))
 
   const save = async (e) => {
     e.preventDefault()
     setError('')
-    const bad = terms.find((t) => t.start && t.end && t.start > t.end)
-    if (bad) { setError(`${bad.name || 'A term'} ends before it starts.`); return }
     setSaving(true)
     try {
       const strip = ({ key: _k, ...rest }) => rest
       await saveSettings({
-        terms: terms.filter((t) => t.start && t.end).map(strip).sort((a, b) => a.start.localeCompare(b.start)),
         closures: closures.filter((c) => c.date).map(strip).sort((a, b) => a.date.localeCompare(b.date)),
         openHolidays,
         quotes: {
@@ -75,24 +68,6 @@ export default function QuoteSettings() {
 
   return (
     <form className="panel" onSubmit={save}>
-      <section className="settings-section">
-        <div className="settings-section-intro">
-          <h3>Term dates</h3>
-          <p>Quotes offer each term, "Term 1 – Term 2" and the full year as one-tap periods.</p>
-        </div>
-        <div>
-          {terms.map((t) => (
-            <div key={t.key} className="field-row settings-list-row">
-              <div className="field"><label>Name</label><input value={t.name} onChange={(e) => patchTerm(t.key, { name: e.target.value })} /></div>
-              <div className="field"><label>Starts</label><input type="date" value={t.start} onChange={(e) => patchTerm(t.key, { start: e.target.value })} /></div>
-              <div className="field"><label>Ends</label><input type="date" min={t.start} value={t.end} onChange={(e) => patchTerm(t.key, { end: e.target.value })} /></div>
-              <button type="button" className="btn-link" onClick={touch(() => setTerms((l) => l.filter((x) => x.key !== t.key)))}>Remove</button>
-            </div>
-          ))}
-          <button type="button" className="btn btn-outline btn-sm" onClick={addTerm}>+ Add a term</button>
-        </div>
-      </section>
-
       <section className="settings-section">
         <div className="settings-section-intro">
           <h3>Closed days</h3>

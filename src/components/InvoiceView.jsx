@@ -12,7 +12,7 @@ import { bursaryShare, studentBursary } from '../lib/quotes'
 const canShareFiles = (file) =>
   navigator.maxTouchPoints > 0 && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
 
-export default function InvoiceView({ invoice, student, settings, usedNumbers, onClose, onMarkPaid, onEdit }) {
+export default function InvoiceView({ invoice, student, prepaidBalance = null, settings, usedNumbers, onClose, onMarkPaid, onEdit }) {
   const docRef = useRef(null)
   const [copy, setCopy] = useState('parent')
   const hasSponsor = bursaryShare(invoice.planLines) > 0
@@ -26,7 +26,7 @@ export default function InvoiceView({ invoice, student, settings, usedNumbers, o
   // share sheet straight after a tap, so it has to be ready before then.
   // Keyed on the content, not the objects: the invoice list hands us a fresh
   // copy whenever any invoice changes, which would restart the PDF each time.
-  const contentKey = JSON.stringify([invoice, settings, copy])
+  const contentKey = JSON.stringify([invoice, settings, copy, prepaidBalance])
   useEffect(() => {
     let cancelled = false
     setPdf(null)
@@ -85,7 +85,7 @@ export default function InvoiceView({ invoice, student, settings, usedNumbers, o
         )}
         <div className="modal-body print-area">
           <div ref={docRef} style={{ background: '#fff' }}>
-            <InvoiceDocument invoice={invoice} settings={settings} copy={copy} sponsor={sponsor} />
+            <InvoiceDocument invoice={invoice} settings={settings} prepaidBalance={prepaidBalance} copy={copy} sponsor={sponsor} />
           </div>
         </div>
         {(shareNote || pdfError) && (

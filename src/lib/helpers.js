@@ -1,5 +1,5 @@
 import { format, parseISO, addDays, isSameMonth, isSameYear } from 'date-fns'
-import { planLines, planSpec, specFromLines, isPrepaid } from './quotes.js'
+import { planLines, planSpec, specFromLines, isPrepaid, prepayments, autoPrepayment, PREPAY_REFERENCE } from './quotes.js'
 
 export const CURRENCY = 'R' // South African Rand — change to '$', '£' etc. if needed
 
@@ -399,12 +399,12 @@ export function paymentFields(payments, total) {
 }
 
 /**
- * Money a student has overpaid (e.g. a whole term paid on one invoice) that
- * hasn't been put towards an invoice yet. `excludeId` leaves one invoice
- * out, so its own payments can be edited against what's left.
+ * Money a student has overpaid, or paid up front on a quote, that hasn't
+ * been put towards an invoice yet. `excludeId` leaves one invoice out, so
+ * its own payments can be edited against what's left.
  */
-export function accountCredit(invoices, studentId, excludeId) {
-  let credit = 0
+export function accountCredit(invoices, studentId, excludeId, quotes = []) {
+  let credit = prepayments(quotes, studentId).reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
   invoices.forEach((inv) => {
     if (inv.studentId !== studentId || inv.id === excludeId) return
     credit += Math.max(0, totalPaid(inv) - inv.total)
@@ -421,7 +421,7 @@ export function accountCredit(invoices, studentId, excludeId) {
  * Anything dated before the range is rolled into the opening balance.
  * Balances are positive when money is owed, negative when in credit.
  */
-export function buildStatement(invoices, from, to) {
+export function buildStatement(invoices, from, to, quotes = []) {
   const pad = (n) => String(n).padStart(2, '0')
   const startISO = `${from.year}-${pad(from.month + 1)}-01`
   const endISO = format(new Date(to.year, to.month + 1, 0), 'yyyy-MM-dd')
@@ -449,6 +449,19 @@ export function buildStatement(invoices, from, to) {
       entries.push({
         date: p.date,
         label: `Payment received${p.method ? ` – ${p.method}` : ''}${ref}`,
+        payment: Number(p.amount) || 0
+      })
+    })
+  })
+  // Money paid up front on the student's quotes (`quotes` are theirs only);
+  // it's then used on invoices as credit, which isn't counted again.
+  ;(quotes || []).forEach((q) => {
+    ;(q.payments || []).forEach((p) => {
+      if (!p.date) return
+      const ref = p.reference ? `, ref ${p.reference}` : ''
+      entries.push({
+        date: p.date,
+        label: `${PREPAY_REFERENCE} received${p.method ? ` – ${p.method}` : ''} (quote ${q.number || ''}${ref})`,
         payment: Number(p.amount) || 0
       })
     })
@@ -786,6 +799,7 @@ export function exportInvoicesCSV(invoices) {
     Total: inv.total.toFixed(2),
     Status: inv.status,
     AmountPaid: totalPaid(inv).toFixed(2),
+    Prepaid: autoPrepayment(inv).toFixed(2),
     Owed: amountOwed(inv).toFixed(2),
     PaidDate: inv.paidDate || '',
     PaymentMethod: inv.paidMethod || ''

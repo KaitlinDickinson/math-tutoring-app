@@ -18,7 +18,7 @@ const TABS = [
   { key: 'general', label: 'General' },
   { key: 'users', label: 'Users' },
   { key: 'register', label: 'Register builder' },
-  { key: 'quotes', label: 'Quotes & terms' }
+  { key: 'quotes', label: 'Quotes' }
 ]
 
 const TAB_INTROS = {

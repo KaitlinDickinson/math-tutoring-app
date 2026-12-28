@@ -3,9 +3,10 @@ import { bursaryShare } from '../lib/quotes'
 
 // The invoice itself, shared by InvoiceView (real invoices) and the live
 // preview on the Settings page so the two never drift apart.
+// `prepaidBalance` (prepaid students) is printed under the payments.
 // `copy="sponsor"` with `sponsor` (the student's bursary details) is the
 // bursary sponsor's invoice: the same lessons, asking for the bursary part.
-export default function InvoiceDocument({ invoice, settings, copy = 'parent', sponsor = null }) {
+export default function InvoiceDocument({ invoice, settings, prepaidBalance = null, copy = 'parent', sponsor = null }) {
   const forSponsor = copy === 'sponsor' && bursaryShare(invoice.planLines) > 0
   if (forSponsor) return <SponsorInvoice invoice={invoice} settings={settings} sponsor={sponsor || {}} />
   const billing = settings?.billing || {}
@@ -129,7 +130,9 @@ export default function InvoiceDocument({ invoice, settings, copy = 'parent', sp
         <div style={{ textAlign: 'right', marginTop: 8 }}>
           {payments.map((p, i) => (
             <div key={i} className="muted">
-              {p.method === CREDIT_METHOD
+              {p.auto
+                ? 'Paid from prepayment'
+                : p.method === CREDIT_METHOD
                 ? `Credit from an earlier overpayment, applied ${formatDate(p.date)}`
                 : `Paid ${formatDate(p.date)}${p.method ? ` via ${p.method}` : ''}${p.reference ? ` (ref: ${p.reference})` : ''}`}
               : −{formatCurrency(Number(p.amount) || 0)}
@@ -144,6 +147,11 @@ export default function InvoiceDocument({ invoice, settings, copy = 'parent', sp
                   : 'Paid in full'}
             </strong>
           </div>
+        </div>
+      )}
+      {prepaidBalance != null && (
+        <div style={{ textAlign: 'right', marginTop: 4 }} className="muted">
+          Prepaid balance remaining: <strong>{formatCurrency(prepaidBalance)}</strong>
         </div>
       )}
 

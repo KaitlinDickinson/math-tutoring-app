@@ -115,11 +115,11 @@ export default function MarkPaidModal({ invoice, defaultMethod, creditAvailable 
             {sorted.map((p) => (
               <tr key={p.i}>
                 <td>{formatDate(p.date)}</td>
-                <td>{p.method}</td>
+                <td>{p.auto ? 'Paid from prepayment' : p.method}</td>
                 <td>{p.reference || <span className="muted">—</span>}</td>
                 <td>{formatCurrency(Number(p.amount) || 0)}</td>
                 <td style={{ textAlign: 'right' }}>
-                  <button
+                  {p.auto ? <span className="field-hint">Automatic</span> : <button
                     type="button"
                     className="btn btn-outline btn-sm"
                     style={{ color: 'var(--red)' }}
@@ -128,7 +128,7 @@ export default function MarkPaidModal({ invoice, defaultMethod, creditAvailable 
                     title="Remove payment"
                   >
                     Remove
-                  </button>
+                  </button>}
                 </td>
               </tr>
             ))}
@@ -149,7 +149,7 @@ export default function MarkPaidModal({ invoice, defaultMethod, creditAvailable 
 
       {creditLeft > 0 && owed > 0 && method !== CREDIT_METHOD && (
         <div className="panel" style={{ padding: 12, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'space-between' }}>
-          <span>{invoice.studentName} has <strong>{formatCurrency(creditLeft)}</strong> credit from an earlier overpayment.</span>
+          <span>{invoice.studentName} has <strong>{formatCurrency(creditLeft)}</strong> credit (prepaid, or overpaid on an earlier invoice).</span>
           <button type="button" className="btn btn-outline btn-sm" onClick={useCredit}>Use credit</button>
         </div>
       )}

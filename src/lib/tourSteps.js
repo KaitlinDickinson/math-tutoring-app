@@ -1,12 +1,13 @@
 // The "Take a tour" walkthrough of the 2027 changes, in the order Marisa
-// works: set up the year, quote, send, accept, then each month's invoice.
+// works: set up the year, quote, send, accept and record the payment, then
+// the invoices that pay themselves and who is running out of lessons.
 // Each step opens a page (`path`) and points at the part of it marked
 // data-tour="<target>"; with no target, or if that part isn't on screen (no
 // students yet, say), the pop-up sits in the middle instead. One sentence
 // each, for the person using the site.
 
 // Bump this when the tour changes, so it's offered again once.
-export const TOUR_VERSION = '2027-simple'
+export const TOUR_VERSION = '2027-monthly'
 
 export const TOUR_STEPS = [
   {
@@ -18,13 +19,13 @@ export const TOUR_STEPS = [
     path: '/admin/settings',
     target: 'tab-quotes',
     title: '1. Set up the year',
-    body: 'Once a year, add the term dates and closed days here so quotes count the right lessons.'
+    body: 'Once a year, add your closed days here so quotes skip them.'
   },
   {
     path: '/admin/students',
     target: 'student-quote',
     title: '2. Make a quote',
-    body: 'Press Quote next to the student, then pick the term and their lesson days.'
+    body: 'Press Quote next to the student, pick this month or next, and tick their lesson days.'
   },
   {
     path: '/admin/billing/quotes',
@@ -35,17 +36,23 @@ export const TOUR_STEPS = [
   {
     path: '/admin/billing/quotes',
     target: 'quotes-table',
-    title: '4. The parent says yes',
-    body: 'Open the quote and press Accept. The lessons go on the calendar.'
+    title: '4. The parent pays',
+    body: 'Press Accept and record the payment. The lessons go on the calendar.'
   },
   {
     path: '/admin/billing/invoices',
     target: 'invoices-table',
-    title: '5. Every month',
-    body: 'From the 20th, next month’s invoice is here. Send it, and press Mark paid when the money comes in.'
+    title: '5. Invoices pay themselves',
+    body: 'Each month’s invoice is paid from that payment, and shows the prepaid balance remaining.'
   },
   {
-    path: '/admin/billing/invoices',
+    path: '/admin/billing/quotes',
+    target: 'prepaid-students',
+    title: '6. Who needs a new quote',
+    body: 'Students show here at 2 lessons left, then 1.'
+  },
+  {
+    path: '/admin/billing/quotes',
     target: 'tour-button',
     title: 'That’s it',
     body: 'Take this tour again any time from here.'

@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Modal from './Modal'
 import { listenBookings, listenInvoices, listenQuotes } from '../lib/db'
-import { formatCurrency, monthLabel, amountOwed, billingPlanLabel, todayISO, formatDate, accountCredit } from '../lib/helpers'
-import { isPrepaid, weekdayName, QUOTE_STATUSES } from '../lib/quotes'
+import { formatCurrency, monthLabel, amountOwed, billingPlanLabel, todayISO, formatDate } from '../lib/helpers'
+import { isPrepaid, prepaidBalance, paidLessonsAhead, lessonsLeftNote, weekdayName, QUOTE_STATUSES } from '../lib/quotes'
 
 const fullName = (s) => `${s.firstName} ${s.lastName}`.trim()
 
 // "Where is this child at?" on one card: their plan, weekly lessons, what
-// they owe (or have in credit), and their latest invoice and quote, with links
+// they owe or have prepaid, and their latest invoice and quote, with links
 // to the pages that already do each job. It only shows; nothing is edited here.
 export default function StudentSummary({ student, onEdit, onClose }) {
   const navigate = useNavigate()
@@ -41,7 +41,9 @@ export default function StudentSummary({ student, onEdit, onClose }) {
   const mine = useMemo(() => (invoices || []).filter((inv) => inv.studentId === student.id)
     .sort((a, b) => (b.year - a.year) || (b.month - a.month)), [invoices, student.id])
   const owed = mine.filter((inv) => inv.status !== 'paid').reduce((sum, inv) => sum + amountOwed(inv), 0)
-  const credit = loaded ? accountCredit(invoices, student.id) : 0
+  const balance = loaded ? prepaidBalance(invoices, quotes, student.id) : 0
+  const left = loaded ? paidLessonsAhead(invoices, quotes, student.id, today).total : null
+  const note = isPrepaid(student) ? lessonsLeftNote(left, owed) : null
   const latestInvoice = mine[0]
   const latestQuote = (quotes || []).filter((q) => q.studentId === student.id).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))[0]
 
@@ -70,10 +72,16 @@ export default function StudentSummary({ student, onEdit, onClose }) {
 
           <dt>Balance</dt>
           <dd>
+            {isPrepaid(student) && (
+              <div>
+                {left} paid lesson{left === 1 ? '' : 's'} still to come
+                {note && <span className={`status-text status-${note.tone}`} style={{ marginLeft: 10 }}>{note.text}</span>}
+                {balance > 0 && <div className="muted">Prepaid balance remaining: {formatCurrency(balance)}</div>}
+              </div>
+            )}
             {owed > 0
               ? <div className="overdue">{formatCurrency(owed)} owed</div>
-              : <div className="muted">Nothing owed</div>}
-            {credit > 0 && <div>{formatCurrency(credit)} credit for the next invoice</div>}
+              : !isPrepaid(student) && <div className="muted">Nothing owed</div>}
           </dd>
 
           <dt>Latest</dt>

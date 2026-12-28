@@ -10,7 +10,7 @@ import {
   SYNCED_FIELDS, sameSynced, lockedInvoice, todayISO, MIN_PREPAID_LESSONS
 } from '../lib/helpers'
 import {
-  isPrepaid, PREPAID_ISSUE_DAY
+  isPrepaid, prepaidAllocations, withPrepayment, autoPrepayment, prepaidBalance, PREPAID_ISSUE_DAY
 } from '../lib/quotes'
 import QuotesTab from '../components/quotes/QuotesTab'
 import InvoiceView from '../components/InvoiceView'
@@ -27,11 +27,11 @@ const TABS = [
 const keyOf = (studentId, year, month) => `${studentId}-${year}-${month}`
 
 // Billing > Invoices, Quotes and Statements share one page, so invoices keep
-// syncing with sign-ins on all three.
+// syncing with sign-ins (and prepayments keep paying them) on all three.
 const SECTIONS = {
   invoices: { title: 'Invoices', intro: 'Made automatically from sign-ins and the calendar. Prepaid students are billed a month ahead.' },
-  quotes: { title: 'Quotes', intro: 'An estimate for the parent. When they say yes, Accept puts the lessons on the calendar and they pay a month ahead.' },
-  statements: { title: 'Statements', intro: "A student's account over any months: lessons, bursaries and payments." }
+  quotes: { title: 'Quotes', intro: 'Quotes for parents to pay in advance. Accepting one puts the lessons on the calendar and moves the student onto prepaid billing.' },
+  statements: { title: 'Statements', intro: "A student's account over any months: lessons, bursaries, prepayments and payments." }
 }
 
 export default function Invoices() {
@@ -171,6 +171,28 @@ export default function Invoices() {
     })
   }, [loaded, numberingReady, previewByKey, invoiceByKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Prepaid money pays invoices by itself: each prepaid student's quote
+  // payments go on their invoices oldest first, as one automatic "Account
+  // credit" payment per invoice (see prepaidAllocations). Changing an
+  // invoice, or a payment, re-runs this, so it always adds up.
+  useEffect(() => {
+    if (!loaded || !numberingReady) return
+    const all = [...invoiceByKey.values()]
+    students.forEach((student) => {
+      if (!isPrepaid(student) && !quotes.some((q) => q.studentId === student.id && (q.payments || []).length)) return
+      const alloc = prepaidAllocations(all, quotes, student.id)
+      alloc.forEach((amount, id) => {
+        const inv = all.find((x) => x.id === id)
+        // Invoices prepayment has never touched are left alone, e.g. an old one marked paid a little short on purpose.
+        if (!inv || (amount === 0 && autoPrepayment(inv) === 0)) return
+        const fields = paymentFields(withPrepayment(inv, amount), inv.total)
+        // Also catches a status the invoice sync above set from older payments.
+        if (Math.abs(autoPrepayment(inv) - amount) < 0.005 && fields.status === inv.status) return
+        updateInvoice(id, fields)
+      })
+    })
+  }, [loaded, numberingReady, invoiceByKey, quotes, students]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Invoices from October 2026 onward without a number get one: month by
   // month, in student-name order, all in one transaction.
   const numbering = useRef(false)
@@ -213,7 +235,7 @@ export default function Invoices() {
     return { list, total, inProgress, ahead, past: total - inProgress - ahead }
   }, [allOutstanding, q])
 
-  // Prepaid invoices for months still to come that are already paid (the
+  // Prepaid invoices for months still to come that are already paid (from a
   // quote paid in advance): not owed, so not above, but listed so they can
   // be found without paging to next month.
   const paidAhead = useMemo(() => [...invoiceByKey.values()]
@@ -239,13 +261,15 @@ export default function Invoices() {
 
   const monthTotals = useMemo(() => {
     let billed = 0
+    let prepaid = 0
     let unpaid = 0
     monthRows.forEach(({ invoice }) => {
       if (!invoice) return
       billed += invoice.total
+      prepaid += autoPrepayment(invoice)
       unpaid += amountOwed(invoice)
     })
-    return { billed, unpaid, paid: billed - unpaid }
+    return { billed, prepaid, unpaid, paid: billed - unpaid }
   }, [monthRows])
 
   const shiftMonth = (delta) => setCursor(({ year, month }) => {
@@ -317,6 +341,7 @@ export default function Invoices() {
           initialStudentId={statementFor}
           students={students}
           invoices={[...invoiceByKey.values()]}
+          quotes={quotes}
           sessions={sessions}
           bookings={bookings}
           settings={settings}
@@ -327,6 +352,7 @@ export default function Invoices() {
   }
 
   const studentOf = (inv) => studentById.get(inv.studentId)
+  const balanceOf = (inv) => (isPrepaid(studentOf(inv)) ? prepaidBalance([...invoiceByKey.values()], quotes, inv.studentId) : null)
 
   const isThisMonth = cursor.year === today.getFullYear() && cursor.month === today.getMonth()
   const openEditor = (studentId, year, month) => { setViewing(null); setEditing({ studentId, year, month }) }
@@ -391,7 +417,7 @@ export default function Invoices() {
           owed={monthTotals.unpaid}
           owedNote={`For ${monthLabel(cursor.year, cursor.month)}`}
           paid={monthTotals.paid}
-          paidNote={`Of ${formatCurrency(monthTotals.billed)} billed`}
+          paidNote={monthTotals.prepaid > 0 ? `Includes ${formatCurrency(monthTotals.prepaid)} from prepayments` : `Of ${formatCurrency(monthTotals.billed)} billed`}
         />
       )}
 
@@ -400,7 +426,7 @@ export default function Invoices() {
           <div className="table-scroll">
             <table className="ledger invoice-ledger">
               <thead>
-                <tr><th>No.</th><th>Student</th><th>Month</th><th>Lessons</th><th className="num">Amount owed</th><th className="num">Paid</th><th className="num">Outstanding</th><th>Status</th><th /></tr>
+                <tr><th>No.</th><th>Student</th><th>Month</th><th>Lessons</th><th className="num">Amount owed</th><th className="num">Prepaid</th><th className="num">Outstanding</th><th>Status</th><th /></tr>
               </thead>
               <tbody>
                 {outstanding.list.map((inv) => row(inv, true))}
@@ -422,7 +448,7 @@ export default function Invoices() {
           <div className="table-scroll">
             <table className="ledger invoice-ledger">
               <thead>
-                <tr><th>No.</th><th>Student</th><th>Lessons</th><th className="num">Amount owed</th><th className="num">Paid</th><th className="num">Outstanding</th><th>Status</th><th /></tr>
+                <tr><th>No.</th><th>Student</th><th>Lessons</th><th className="num">Amount owed</th><th className="num">Prepaid</th><th className="num">Outstanding</th><th>Status</th><th /></tr>
               </thead>
               <tbody>
                 {monthRows.map(({ student, invoice, preview }) => (
@@ -454,7 +480,7 @@ export default function Invoices() {
                   <tr>
                     <td colSpan={3}>Total for {monthLabel(cursor.year, cursor.month)}</td>
                     <td className="num">{formatCurrency(monthTotals.billed)}</td>
-                    <td className="num">{formatCurrency(monthTotals.paid)}</td>
+                    <td className="num">{formatCurrency(monthTotals.prepaid)}</td>
                     <td className={monthTotals.unpaid > 0 ? 'num status-owed' : 'num'}>{formatCurrency(monthTotals.unpaid)}</td>
                     <td colSpan={2} />
                   </tr>
@@ -469,6 +495,7 @@ export default function Invoices() {
         <InvoiceView
           invoice={liveViewing}
           student={studentOf(liveViewing)}
+          prepaidBalance={balanceOf(liveViewing)}
           settings={settings}
           usedNumbers={usedNumbers}
           onClose={() => setViewing(null)}
@@ -480,7 +507,7 @@ export default function Invoices() {
         <MarkPaidModal
           invoice={markingPaid}
           defaultMethod={studentById.get(markingPaid.studentId)?.paymentMethod}
-          creditAvailable={accountCredit([...invoiceByKey.values()], markingPaid.studentId, markingPaid.id)}
+          creditAvailable={accountCredit([...invoiceByKey.values()], markingPaid.studentId, markingPaid.id, quotes)}
           onClose={() => setMarkingPaid(null)}
           onSave={handleSavePayments}
         />
@@ -539,14 +566,17 @@ function Lessons({ inv }) {
   )
 }
 
-// How a paid invoice was paid: "Paid · EFT", "Paid · Cash + Account credit".
+// How a paid invoice was paid, so a quote prepayment and a payment recorded
+// with Mark paid (EFT, cash…) can't be mistaken for each other.
 function paidHow(invoice) {
   const ways = []
-  invoicePayments(invoice).forEach((p) => {
-    const m = (p.method || '').trim()
-    if (m && !ways.includes(m)) ways.push(m)
+  if (autoPrepayment(invoice) > 0) ways.push('prepayment')
+  invoicePayments(invoice).filter((p) => !p.auto).forEach((p) => {
+    const m = (p.method || '').trim() || 'payment'
+    if (!ways.includes(m)) ways.push(m)
   })
-  return ways.length ? `Paid · ${ways.join(' + ')}` : 'Paid'
+  if (ways.length === 0) return 'Paid'
+  return ways[0] === 'prepayment' && ways.length === 1 ? 'Paid from prepayment' : `Paid · ${ways.join(' + ')}`
 }
 
 // One short status, coloured by what needs doing.
@@ -569,7 +599,7 @@ function invoiceStatus(invoice, dueDay) {
 function InvoiceRow({ invoice, showMonth, dueDay, onOpen, onMarkPaid }) {
   const paid = invoice.status === 'paid'
   const status = invoiceStatus(invoice, dueDay)
-  const paidSoFar = Math.min(totalPaid(invoice), invoice.total)
+  const prepaid = autoPrepayment(invoice)
   const owed = amountOwed(invoice)
   const stop = (fn) => (e) => { e.stopPropagation(); fn() }
   return (
@@ -582,7 +612,7 @@ function InvoiceRow({ invoice, showMonth, dueDay, onOpen, onMarkPaid }) {
       {showMonth && <td>{monthLabel(invoice.year, invoice.month)}</td>}
       <td><Lessons inv={invoice} /></td>
       <td className="num">{formatCurrency(invoice.total)}</td>
-      <td className="num">{paidSoFar > 0 ? formatCurrency(paidSoFar) : <span className="muted">—</span>}</td>
+      <td className="num">{prepaid > 0 ? formatCurrency(prepaid) : <span className="muted">—</span>}</td>
       <td className="num">{owed > 0 ? <strong>{formatCurrency(owed)}</strong> : <span className="muted">—</span>}</td>
       <td><span className={`status-text status-${status.tone}`}>{status.text}</span></td>
       <td className="row-actions">

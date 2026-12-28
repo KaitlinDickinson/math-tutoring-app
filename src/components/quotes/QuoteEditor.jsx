@@ -5,33 +5,33 @@ import QuoteDocument from './QuoteDocument'
 import { addNumberedQuote, updateQuote } from '../../lib/db'
 import { formatCurrency, formatDate, monthLabel, todayISO, nowStamp } from '../../lib/helpers'
 import {
-  WEEKDAYS, closedDays, quoteLessons, quoteTotals, periodPresets, isPrepaid, studentBursary, DEFAULT_QUOTE_VALID_DAYS, EMPTY_SPONSOR
+  WEEKDAYS, closedDays, quoteLessons, quoteTotals, monthPresets, defaultMonthPreset, isPrepaid, studentBursary, DEFAULT_QUOTE_VALID_DAYS, EMPTY_SPONSOR
 } from '../../lib/quotes'
 
 const fullName = (s) => `${s.firstName} ${s.lastName}`.trim()
 const emptyParent = { name: '', surname: '', contact: '', email: '' }
 
 // Makes or edits a quote. Everything that can come from somewhere else does:
-// the student's parent, rate, bursary and prepay discount, the term dates
-// and the days the studio is closed (Settings > Quotes & terms). Marisa ticks
+// the student's parent, rate, bursary and prepay discount, and the days the
+// studio is closed (Settings > Quotes). A quote is normally for one month. Marisa ticks
 // the days per week and checks the dates; the quote preview updates as she goes.
 export default function QuoteEditor({ quote, initial = {}, students, settings, onSaved, onClose }) {
   const quoteSettings = settings?.quotes || {}
-  const presets = useMemo(() => periodPresets(settings), [settings])
+  const presets = useMemo(() => monthPresets(todayISO()), [])
   const active = useMemo(() => [...students].filter((s) => !s.archived || s.id === quote?.studentId || s.id === initial.studentId)
     .sort((a, b) => fullName(a).localeCompare(fullName(b))), [students]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const startStudent = students.find((s) => s.id === (quote?.studentId ?? initial.studentId)) || null
   const defaultRate = (s) => String(s?.hourlyRate ?? settings?.defaultHourlyRate ?? '')
-  const nextTerm = presets.find((p) => p.to >= todayISO())
+  const startPeriod = defaultMonthPreset(todayISO(), Number(quoteSettings.issueDay) || undefined)
 
   const [studentId, setStudentId] = useState(startStudent?.id || (quote ? '' : ''))
   const [prospect, setProspect] = useState(() => quote && !quote.studentId
     ? { name: quote.studentName || '', accountable: { ...emptyParent, ...quote.accountable } }
     : { name: '', accountable: { ...emptyParent } })
-  const [periodName, setPeriodName] = useState(quote?.periodName ?? nextTerm?.label ?? '')
-  const [from, setFrom] = useState(quote?.from || nextTerm?.from || todayISO())
-  const [to, setTo] = useState(quote?.to || nextTerm?.to || format(addDays(new Date(), 90), 'yyyy-MM-dd'))
+  const [periodName, setPeriodName] = useState(quote?.periodName ?? startPeriod.name)
+  const [from, setFrom] = useState(quote?.from || startPeriod.from)
+  const [to, setTo] = useState(quote?.to || startPeriod.to)
   const [slots, setSlots] = useState(() => quote?.slots?.map((s) => ({ ...s, rate: String(s.rate) })) || [
     { day: 1, startTime: '15:00', endTime: '16:00', rate: defaultRate(startStudent), mode: initial.mode === 'online' ? 'online' : 'inPerson', type: 'individual', title: '' }
   ])
@@ -94,7 +94,7 @@ export default function QuoteEditor({ quote, initial = {}, students, settings, o
     else setSkipped(flip())
   }
 
-  const pickPreset = (p) => { setPeriodName(p.label); setFrom(p.from); setTo(p.to) }
+  const pickPreset = (p) => { setPeriodName(p.name); setFrom(p.from); setTo(p.to) }
 
   // Lessons grouped by month for the date picker.
   const byMonth = []
@@ -198,19 +198,16 @@ export default function QuoteEditor({ quote, initial = {}, students, settings, o
 
           <section className="quote-step">
             <h4><span className="step-no">2</span> Which period?</h4>
-            {presets.length > 0 ? (
-              <div className="pill-row" style={{ marginBottom: 10 }}>
-                {presets.map((p) => (
-                  <button key={p.label} type="button" className={`pill ${from === p.from && to === p.to ? 'active' : ''}`} onClick={() => pickPreset(p)}>{p.label}</button>
-                ))}
-              </div>
-            ) : (
-              <p className="field-hint">Add your term dates under Settings &gt; Quotes &amp; terms to pick a term with one tap.</p>
-            )}
+            <div className="pill-row" style={{ marginBottom: 10 }}>
+              {presets.map((p) => (
+                <button key={p.key} type="button" className={`pill ${from === p.from && to === p.to ? 'active' : ''}`} onClick={() => pickPreset(p)}>{p.label}</button>
+              ))}
+            </div>
             <div className="field-row">
               <div className="field"><label htmlFor="q-from">From</label><input id="q-from" type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPeriodName('') }} /></div>
               <div className="field"><label htmlFor="q-to">To</label><input id="q-to" type="date" min={from} value={to} onChange={(e) => { setTo(e.target.value); setPeriodName('') }} /></div>
             </div>
+            <p className="field-hint" style={{ marginTop: 0 }}>Paying for longer? Change the end date.</p>
           </section>
 
           <section className="quote-step">

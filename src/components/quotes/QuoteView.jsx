@@ -9,7 +9,7 @@ const canShareFiles = (file) =>
 
 // One quote: preview, send on WhatsApp (marks it Sent), download, and the
 // next steps: accept (books the calendar), record a payment, or decline.
-export default function QuoteView({ quote, settings, onClose, onEdit, onAccept }) {
+export default function QuoteView({ quote, settings, onClose, onEdit, onAccept, onPayments }) {
   const docRef = useRef(null)
   const [copy, setCopy] = useState('parent')
   const [pdf, setPdf] = useState(null)
@@ -58,6 +58,7 @@ export default function QuoteView({ quote, settings, onClose, onEdit, onAccept }
       : "The PDF has downloaded. There's no valid phone number, so choose the contact in WhatsApp, then attach the PDF.")
   }
 
+  const paid = (quote.payments || []).reduce((s, p) => s + (Number(p.amount) || 0), 0)
   const status = QUOTE_STATUSES[quote.status] || QUOTE_STATUSES.draft
 
   return (
@@ -70,6 +71,7 @@ export default function QuoteView({ quote, settings, onClose, onEdit, onAccept }
         <div className="invoice-number-bar no-print quote-status-bar">
           <span className={`badge ${status.badge}`}><span className="badge-dot" />{status.label}</span>
           {quote.status === 'accepted' && quote.acceptedAt && <span className="muted">Accepted {formatDate(quote.acceptedAt.slice(0, 10))}</span>}
+          {paid > 0 && <span className="muted">· {formatCurrency(paid)} paid up front</span>}
           {hasSponsor && (
             <div className="cal-toggle" role="group" aria-label="Which copy" style={{ marginLeft: 'auto' }}>
               <button type="button" className={copy === 'parent' ? 'active' : ''} onClick={() => setCopy('parent')}>Parent copy</button>
@@ -98,13 +100,16 @@ export default function QuoteView({ quote, settings, onClose, onEdit, onAccept }
         ) : (
           <div className="modal-footer no-print quote-actions">
             {quote.status !== 'accepted' && <button className="btn btn-accent" onClick={onAccept}>Accept…</button>}
+            <button className={quote.status === 'accepted' ? 'btn btn-accent' : 'btn btn-outline'} onClick={onPayments}>
+              {paid > 0 ? 'Payments' : 'Record payment'}
+            </button>
             <button className="btn btn-whatsapp" onClick={handleWhatsApp} disabled={!pdf}>{pdf || pdfError ? 'Send on WhatsApp' : 'Preparing PDF…'}</button>
             <button className="btn btn-outline" onClick={() => { downloadBlob(pdf, filename); markSent() }} disabled={!pdf}>Download PDF</button>
             <button className="btn btn-outline" onClick={onEdit}>Edit</button>
             <span className="quote-actions-more">
               {quote.status === 'sent' && <button type="button" className="btn-link" onClick={() => updateQuote(quote.id, { status: 'declined' })}>Mark declined</button>}
               {quote.status === 'declined' && <button type="button" className="btn-link" onClick={() => updateQuote(quote.id, { status: 'sent' })}>Reopen</button>}
-              <button type="button" className="btn-link" style={{ color: 'var(--red)' }} onClick={() => setConfirmDelete(true)}>Delete</button>
+              {paid === 0 && <button type="button" className="btn-link" style={{ color: 'var(--red)' }} onClick={() => setConfirmDelete(true)}>Delete</button>}
             </span>
           </div>
         )}
