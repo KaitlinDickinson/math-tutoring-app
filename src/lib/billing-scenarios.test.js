@@ -1,0 +1,278 @@
+// Whole-journey checks for both ways of paying: a parent who pays at the end
+// of each month, and a parent who prepays from a quote. Each scenario runs
+// the same steps the Invoices page does (build each month's invoice, then let
+// quote money pay invoices), and then checks that the student's statement
+// agrees with their invoices.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  buildMonthlyInvoice, buildStatement, accountCredit, paymentFields, amountOwed, totalPaid, invoicePayments, invoiceDue, CREDIT_METHOD
+} from './helpers.js'
+import { prepaidAllocations, withPrepayment, prepaidBalance, autoPrepayment, paidLessonsAhead, quoteLessons, quoteTotals } from './quotes.js'
+
+const r2 = (n) => Math.round(n * 100) / 100
+
+// ---------- a tiny Invoices page ----------
+
+/**
+ * One student's account: their bookings, sign-ins, quotes and saved
+ * invoices. `sync()` does what the Invoices page does on every change.
+ */
+function account(student, { bookings = [], sessions = [], quotes = [] } = {}) {
+  const acc = { student, bookings, sessions, quotes, invoices: new Map() }
+  const key = (y, m) => `${y}-${m}`
+  acc.invoice = (y, m) => acc.invoices.get(key(y, m))
+  /** Make or update the invoice for each month, keeping payments and edits. */
+  acc.sync = (months) => {
+    months.forEach(([y, m]) => {
+      const saved = acc.invoice(y, m)
+      const preview = buildMonthlyInvoice(acc.student, acc.sessions, acc.bookings, y, m, saved)
+      if (!saved && preview.sessionCount === 0 && !(preview.prepaid && preview.bookedCount > 0)) return
+      const payments = saved ? invoicePayments(saved) : []
+      acc.invoices.set(key(y, m), {
+        ...(saved || {}), ...preview, id: key(y, m),
+        removedBooked: saved?.removedBooked, upcomingFrom: saved?.upcomingFrom,
+        ...paymentFields(payments, preview.total)
+      })
+    })
+    // Quote money pays invoices by itself (Invoices.jsx, second effect).
+    const all = [...acc.invoices.values()]
+    prepaidAllocations(all, acc.quotes, student.id).forEach((amount, id) => {
+      const inv = all.find((x) => x.id === id)
+      if (amount === 0 && autoPrepayment(inv) === 0) return
+      acc.invoices.set(id, { ...inv, ...paymentFields(withPrepayment(inv, amount), inv.total) })
+    })
+    return acc
+  }
+  /** Mark paid / Add payment on one month's invoice. */
+  acc.pay = (y, m, payment) => {
+    const inv = acc.invoice(y, m)
+    acc.invoices.set(inv.id, { ...inv, ...paymentFields([...invoicePayments(inv), payment], inv.total) })
+    return acc
+  }
+  acc.list = () => [...acc.invoices.values()]
+  return acc
+}
+
+/**
+ * The checks every scenario ends with: each month's statement charges equal
+ * that invoice's total, and the statement's closing balance equals what the
+ * Invoices page says is owed less any credit (prepaid or overpaid) left.
+ */
+function assertStatementMatches(acc, from, to) {
+  const invoices = acc.list()
+  const st = buildStatement(invoices, from, to, acc.quotes)
+  const inRange = invoices.filter((i) => (i.year * 12 + i.month) >= (from.year * 12 + from.month) && (i.year * 12 + i.month) <= (to.year * 12 + to.month))
+  assert.equal(r2(st.totalCharges), r2(inRange.reduce((s, i) => s + i.total, 0)), 'statement charges = invoice totals')
+  // Up to the latest invoice, the closing balance is what's owed less credit.
+  const last = Math.max(...invoices.map((i) => i.year * 12 + i.month))
+  const owed = invoices.reduce((s, i) => s + amountOwed(i), 0)
+  const credit = accountCredit(invoices, acc.student.id, null, acc.quotes)
+  if (to.year * 12 + to.month >= last) assert.equal(r2(st.closingBalance), r2(owed - credit), 'closing balance = owed on invoices − credit left')
+  // The prepaid balance on the Quotes page is the same credit.
+  assert.equal(prepaidBalance(invoices, acc.quotes, acc.student.id), credit)
+  return st
+}
+
+const weekly = (id, day, start, end, startDate, endDate, extra = {}) =>
+  ({ id, type: 'individual', title: '', startTime: start, endTime: end, repeat: 'weekly', daysOfWeek: [day], studentIds: ['s1'], startDate, endDate, ...extra })
+let nextSession = 1
+const signIn = (date, bookingId, rate) => ({ id: `ss${nextSession++}`, studentId: 's1', date, bookingId, rate, checkInTime: `${date}T15:00:00` })
+
+// ---------- 1. Paying at the end of the month ----------
+
+test('monthly parent: billed for lessons attended, pays after the month', () => {
+  const st = { id: 's1', firstName: 'Lebo', lastName: 'K', hourlyRate: 250 }
+  // Mondays in February 2027: 1, 8, 15, 22. Lebo misses the 15th.
+  const bk = weekly('bk', 1, '15:00', '16:00', '2027-02-01', '2027-03-31')
+  const acc = account(st, { bookings: [bk], sessions: ['2027-02-01', '2027-02-08', '2027-02-22'].map((d) => signIn(d, 'bk', 250)) })
+  acc.sync([[2027, 1]])
+  const feb = acc.invoice(2027, 1)
+  assert.equal(feb.prepaid, null)
+  assert.equal(feb.total, 750) // the missed lesson isn't charged
+  assert.equal(feb.missedCount + feb.upcomingCount, 1) // missed (or, before it happens, booked and not billed)
+  assert.equal(feb.status, 'unpaid')
+  assertStatementMatches(acc, { year: 2027, month: 1 }, { year: 2027, month: 1 })
+
+  // Pays on 3 March.
+  acc.pay(2027, 1, { date: '2027-03-03', method: 'EFT', amount: 750 }).sync([[2027, 1]])
+  assert.equal(acc.invoice(2027, 1).status, 'paid')
+  const s = assertStatementMatches(acc, { year: 2027, month: 1 }, { year: 2027, month: 2 })
+  assert.equal(s.closingBalance, 0)
+})
+
+test('monthly parent: part payment, then an overpayment carried to next month as credit', () => {
+  const st = { id: 's1', firstName: 'Lebo', lastName: 'K', hourlyRate: 250 }
+  const bk = weekly('bk', 1, '15:00', '16:00', '2027-02-01', '2027-03-31')
+  const days = ['2027-02-01', '2027-02-08', '2027-02-15', '2027-02-22', '2027-03-01', '2027-03-08']
+  const acc = account(st, { bookings: [bk], sessions: days.map((d) => signIn(d, 'bk', 250)) })
+  acc.sync([[2027, 1], [2027, 2]])
+  acc.pay(2027, 1, { date: '2027-03-02', method: 'EFT', amount: 600 })
+  assert.equal(amountOwed(acc.invoice(2027, 1)), 400)
+  assertStatementMatches(acc, { year: 2027, month: 1 }, { year: 2027, month: 2 })
+  // Pays R1,000 instead of R400: R600 is credit.
+  acc.pay(2027, 1, { date: '2027-03-05', method: 'EFT', amount: 1000 })
+  assert.equal(accountCredit(acc.list(), 's1', null), 600)
+  assertStatementMatches(acc, { year: 2027, month: 1 }, { year: 2027, month: 2 })
+  // Marisa presses Use credit on March.
+  acc.pay(2027, 2, { date: '2027-03-31', method: CREDIT_METHOD, amount: 500 })
+  assert.equal(acc.invoice(2027, 2).status, 'paid')
+  assert.equal(accountCredit(acc.list(), 's1', null), 100)
+  const s = assertStatementMatches(acc, { year: 2027, month: 1 }, { year: 2027, month: 2 })
+  assert.equal(s.totalPayments, 1600) // the credit moved isn't counted as money twice
+  assert.equal(s.closingBalance, -100)
+})
+
+// ---------- 2. Prepaying from a quote ----------
+
+const prepaidStudent = (extra = {}) => ({ id: 's1', firstName: 'Pieter', lastName: 'B', hourlyRate: 250, billingPlan: 'prepaid', prepaidFrom: '2027-02-01', ...extra })
+
+/** A quote for February, Mondays and Wednesdays at R200 (the quote's rate goes on the booking). */
+function febQuote(paid) {
+  const slots = [{ day: 1, startTime: '15:00', endTime: '16:00', rate: 200 }, { day: 3, startTime: '15:00', endTime: '16:00', rate: 200 }]
+  const lessons = quoteLessons({ from: '2027-02-01', to: '2027-02-28', slots })
+  const totals = quoteTotals(lessons)
+  return {
+    quote: { id: 'q1', studentId: 's1', number: 'Q2701', status: 'accepted', from: '2027-02-01', to: '2027-02-28', lessonCount: totals.lessonCount, total: totals.total, payments: paid ? [{ date: '2027-01-25', method: 'EFT', amount: paid }] : [] },
+    bookings: [
+      weekly('mon', 1, '15:00', '16:00', '2027-02-01', '2027-02-28', { ratesOverride: { s1: 200 } }),
+      weekly('wed', 3, '15:00', '16:00', '2027-02-03', '2027-02-24', { ratesOverride: { s1: 200 } })
+    ],
+    totals
+  }
+}
+
+test('prepaid parent: the quote, the February invoice and the payment all agree', () => {
+  const { quote, bookings, totals } = febQuote(1600)
+  assert.equal(totals.lessonCount, 8)
+  assert.equal(totals.total, 1600)
+  const acc = account(prepaidStudent(), { bookings, quotes: [quote] }).sync([[2027, 0], [2027, 1]])
+  assert.equal(acc.invoice(2027, 0), undefined) // nothing billed for January
+  const feb = acc.invoice(2027, 1)
+  assert.equal(feb.prepaid, true)
+  assert.equal(feb.bookedCount, 8)
+  assert.equal(feb.total, quote.total) // invoice = quote
+  assert.equal(feb.status, 'paid')
+  assert.equal(autoPrepayment(feb), 1600)
+  // The statement: R1,600 received in January (in credit), February's lessons use it up.
+  const jan = assertStatementMatches(acc, { year: 2027, month: 0 }, { year: 2027, month: 0 })
+  assert.equal(jan.closingBalance, -1600)
+  const both = assertStatementMatches(acc, { year: 2027, month: 0 }, { year: 2027, month: 1 })
+  assert.equal(both.totalPayments, 1600) // once, not again as "Paid from prepayment"
+  assert.equal(both.closingBalance, 0)
+})
+
+test('prepaid parent: signing in for a booked lesson changes nothing; an extra lesson is owed', () => {
+  const { quote, bookings } = febQuote(1600)
+  const acc = account(prepaidStudent(), { bookings, quotes: [quote] }).sync([[2027, 1]])
+  acc.sessions.push(signIn('2027-02-01', 'mon', 200), signIn('2027-02-03', 'wed', 200))
+  acc.sync([[2027, 1]])
+  assert.equal(acc.invoice(2027, 1).total, 1600)
+  assert.equal(acc.invoice(2027, 1).status, 'paid')
+  // An extra Friday lesson, not on the quote, at the student's usual R250.
+  acc.sessions.push({ id: 'extra', studentId: 's1', date: '2027-02-12', rate: 250, standalone: true, durationHours: 1 })
+  acc.sync([[2027, 1]])
+  const feb = acc.invoice(2027, 1)
+  assert.equal(feb.total, 1850)
+  assert.equal(amountOwed(feb), 250)
+  assert.equal(feb.status, 'unpaid')
+  const s = assertStatementMatches(acc, { year: 2027, month: 0 }, { year: 2027, month: 1 })
+  assert.equal(s.closingBalance, 250)
+})
+
+test('prepaid parent: a lesson cancelled in advance becomes credit for next month', () => {
+  const { quote, bookings } = febQuote(1600)
+  const acc = account(prepaidStudent(), { bookings, quotes: [quote] }).sync([[2027, 1]])
+  // Cancelled at least 12 hours ahead: Marisa takes it off the invoice.
+  const feb = acc.invoice(2027, 1)
+  acc.invoices.set(feb.id, { ...feb, removedBooked: ['mon|2027-02-15'] })
+  acc.sync([[2027, 1]])
+  assert.equal(acc.invoice(2027, 1).total, 1400)
+  assert.equal(acc.invoice(2027, 1).status, 'paid')
+  assert.equal(autoPrepayment(acc.invoice(2027, 1)), 1400)
+  assert.equal(prepaidBalance(acc.list(), [quote], 's1'), 200)
+  assertStatementMatches(acc, { year: 2027, month: 0 }, { year: 2027, month: 1 })
+  // March: one more Monday booked; the R200 left pays it.
+  acc.bookings.push(weekly('mar', 1, '15:00', '16:00', '2027-03-01', '2027-03-01', { ratesOverride: { s1: 200 } }))
+  acc.sync([[2027, 1], [2027, 2]])
+  assert.equal(acc.invoice(2027, 2).status, 'paid')
+  assert.equal(prepaidBalance(acc.list(), [quote], 's1'), 0)
+  const s = assertStatementMatches(acc, { year: 2027, month: 0 }, { year: 2027, month: 2 })
+  assert.equal(s.closingBalance, 0)
+})
+
+test('prepaid parent: cancelling down to under 3 lessons still charges the minimum of 3', () => {
+  const { quote, bookings } = febQuote(1600)
+  const acc = account(prepaidStudent(), { bookings, quotes: [quote] }).sync([[2027, 1]])
+  const feb = acc.invoice(2027, 1)
+  const all = ['mon|2027-02-01', 'mon|2027-02-08', 'mon|2027-02-15', 'mon|2027-02-22', 'wed|2027-02-03', 'wed|2027-02-10', 'wed|2027-02-17']
+  acc.invoices.set(feb.id, { ...feb, removedBooked: all })
+  acc.sync([[2027, 1]])
+  assert.equal(acc.invoice(2027, 1).total, 600) // 3 × R200
+  assertStatementMatches(acc, { year: 2027, month: 0 }, { year: 2027, month: 1 })
+})
+
+test('prepaid parent: pays only half, the rest shows as owed', () => {
+  const { quote, bookings } = febQuote(800)
+  const acc = account(prepaidStudent(), { bookings, quotes: [quote] }).sync([[2027, 1]])
+  const feb = acc.invoice(2027, 1)
+  assert.equal(totalPaid(feb), 800)
+  assert.equal(amountOwed(feb), 800)
+  assert.equal(feb.status, 'unpaid')
+  // 4 lessons' worth paid; none have happened yet on 28 Jan.
+  assert.equal(paidLessonsAhead(acc.list(), [quote], 's1', '2027-01-28').total, 0) // invoice isn't paid in full
+  const s = assertStatementMatches(acc, { year: 2027, month: 0 }, { year: 2027, month: 1 })
+  assert.equal(s.closingBalance, 800)
+})
+
+test('prepaid parent with a 50% bursary: the parent pays half and the statement shows the bursary', () => {
+  const { bookings } = febQuote(0)
+  const st = prepaidStudent({ bursary: { percent: 50, sponsor: 'Example Trust' } })
+  const quote = { id: 'q1', studentId: 's1', number: 'Q2701', status: 'accepted', from: '2027-02-01', to: '2027-02-28', total: 800, lessonCount: 8, payments: [{ date: '2027-01-25', method: 'EFT', amount: 800 }] }
+  const acc = account(st, { bookings, quotes: [quote] }).sync([[2027, 1]])
+  const feb = acc.invoice(2027, 1)
+  assert.equal(feb.total, 800)
+  assert.equal(feb.planLines[0].amount, -800)
+  assert.equal(feb.status, 'paid')
+  const s = assertStatementMatches(acc, { year: 2027, month: 0 }, { year: 2027, month: 1 })
+  assert.ok(s.rows.some((r) => /Bursary/.test(r.label) && r.charge === -800))
+  assert.equal(s.closingBalance, 0)
+})
+
+// ---------- 3. Moving from monthly to prepaid ----------
+
+test('switching to prepaid: the quote money pays the quoted month, an old monthly invoice stays owed', () => {
+  // January was billed monthly (two lessons, not paid yet). From February
+  // Pieter prepays on a quote.
+  const { quote, bookings } = febQuote(1600)
+  const janBk = weekly('jan', 1, '15:00', '16:00', '2027-01-18', '2027-01-25')
+  const acc = account(prepaidStudent(), {
+    bookings: [...bookings, janBk],
+    sessions: [signIn('2027-01-18', 'jan', 250), signIn('2027-01-25', 'jan', 250)],
+    quotes: [quote]
+  }).sync([[2027, 0], [2027, 1]])
+  const jan = acc.invoice(2027, 0)
+  const feb = acc.invoice(2027, 1)
+  assert.equal(jan.prepaid, null)
+  assert.equal(jan.total, 500)
+  // The parent paid for February's quote, so February is the invoice that's paid.
+  assert.equal(feb.status, 'paid', 'the quoted month is paid')
+  assert.equal(jan.status, 'unpaid', "January's monthly invoice is still owed")
+  const s = assertStatementMatches(acc, { year: 2027, month: 0 }, { year: 2027, month: 1 })
+  assert.equal(s.closingBalance, 500)
+})
+
+// ---------- 4. Due dates ----------
+
+test('due dates: monthly per Settings, prepaid on the 1st, a mid-month quote on the day it starts', () => {
+  const { bookings } = febQuote(0)
+  const monthly = buildMonthlyInvoice({ id: 's1', firstName: 'L', lastName: 'K', hourlyRate: 250 }, [signIn('2027-02-01', 'mon', 250)], bookings, 2027, 1)
+  assert.equal(invoiceDue(monthly, '7').toDateString(), new Date(2027, 2, 7).toDateString())
+  const ahead = buildMonthlyInvoice(prepaidStudent(), [], bookings, 2027, 1)
+  assert.equal(invoiceDue(ahead, '7').toDateString(), new Date(2027, 1, 1).toDateString())
+  // "This month" quote accepted on 10 February.
+  const mid = buildMonthlyInvoice(prepaidStudent({ prepaidFrom: '2027-02-10' }), [], bookings, 2027, 1)
+  assert.equal(mid.billedAheadFrom, '2027-02-10')
+  assert.equal(mid.bookedCount, 5) // Wed 10, Mon 15, Wed 17, Mon 22, Wed 24
+  assert.equal(invoiceDue(mid, '7').toDateString(), new Date(2027, 1, 10).toDateString())
+})

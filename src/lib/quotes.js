@@ -313,9 +313,18 @@ const isAuto = (p) => p.auto === true
  * invoices oldest first, each up to what it still owes after its other
  * payments. These amounts are saved on the invoice as one automatic
  * "Account credit" payment, so the invoice and the credit maths agree.
+ *
+ * Quote money only pays invoices from the month the (earliest paid) quote
+ * starts: a parent who pays for February's quote sees February paid, and an
+ * unpaid January from before they prepaid stays under Outstanding.
  */
 export function prepaidAllocations(invoices, quotes, studentId) {
   const mine = (invoices || []).filter((inv) => inv.studentId === studentId)
+  const paidQuoteStarts = (quotes || [])
+    .filter((q) => q.studentId === studentId && q.from && (q.payments || []).some((p) => Number(p.amount) > 0))
+    .map((q) => q.from).sort()
+  const firstMonth = paidQuoteStarts.length ? Number(paidQuoteStarts[0].slice(0, 4)) * 12 + Number(paidQuoteStarts[0].slice(5, 7)) - 1 : -Infinity
+  const covered = (inv) => inv.year * 12 + inv.month >= firstMonth
   let pool = prepayments(quotes, studentId).reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
   mine.forEach((inv) => {
     const manual = invoicePayments(inv).filter((p) => !isAuto(p))
@@ -329,7 +338,7 @@ export function prepaidAllocations(invoices, quotes, studentId) {
     .sort((a, b) => (a.year - b.year) || (a.month - b.month))
     .forEach((inv) => {
       const manualPaid = invoicePayments(inv).filter((p) => !isAuto(p)).reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
-      const want = round(Math.max(0, Math.min(pool, inv.total - manualPaid)))
+      const want = covered(inv) ? round(Math.max(0, Math.min(pool, inv.total - manualPaid))) : 0
       pool = round(pool - want)
       out.set(inv.id, want)
     })

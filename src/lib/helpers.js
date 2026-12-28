@@ -56,9 +56,17 @@ export const INVOICE_DUE_DAY_OPTIONS = Array.from({ length: 28 }, (_, i) => {
   return { value: String(n), label: `${n}${suffix}` }
 })
 
-/** When an invoice is due: a prepaid one on the 1st of the month it covers, others per Settings. */
-export const invoiceDue = (invoice, dueDay) =>
-  invoice.prepaid ? new Date(invoice.year, invoice.month, 1) : invoiceDueDate(invoice.year, invoice.month, dueDay)
+/**
+ * When an invoice is due: a prepaid one on the 1st of the month it covers
+ * (or, for a quote that starts mid-month, the day it starts); others per
+ * Settings.
+ */
+export function invoiceDue(invoice, dueDay) {
+  if (!invoice.prepaid) return invoiceDueDate(invoice.year, invoice.month, dueDay)
+  const first = new Date(invoice.year, invoice.month, 1)
+  const from = invoice.billedAheadFrom ? parseISO(invoice.billedAheadFrom) : null
+  return from && from > first ? from : first
+}
 
 export function invoiceDueDate(year, month, dueDay = DEFAULT_INVOICE_DUE_DAY) {
   const d = new Date(year, month + 1, 1)
@@ -222,6 +230,8 @@ export function buildMonthlyInvoice(student, sessions, bookings, year, month, sa
     planLines: plan.length ? plan : null,
     // Prepaid invoices bill the month ahead, so they fall due as it starts.
     prepaid: isPrepaid(student) && !!upcomingFrom ? true : null,
+    // The day a prepaid invoice starts billing booked lessons (its due date).
+    billedAheadFrom: isPrepaid(student) && upcomingFrom ? upcomingFrom : null,
     sessionCount: lineItems.length,
     uncheckedWalkIns,
     missedSessions,
@@ -241,7 +251,7 @@ function withPlan(lessonsTotal, plan, extras) {
 }
 
 // Fields that come from sessions + bookings; kept in sync on saved invoices.
-export const SYNCED_FIELDS = ['studentName', 'accountable', 'lineItems', 'extraLines', 'planLines', 'prepaid', 'sessionCount', 'missedSessions', 'missedCount', 'bookedLines', 'bookedCount', 'uncheckedWalkIns', 'total']
+export const SYNCED_FIELDS = ['studentName', 'accountable', 'lineItems', 'extraLines', 'planLines', 'prepaid', 'billedAheadFrom', 'sessionCount', 'missedSessions', 'missedCount', 'bookedLines', 'bookedCount', 'uncheckedWalkIns', 'total']
 
 /**
  * The date booked lessons are billed up front from on one month's invoice,
@@ -458,7 +468,7 @@ export function buildStatement(invoices, from, to, quotes = []) {
   ;(quotes || []).forEach((q) => {
     ;(q.payments || []).forEach((p) => {
       if (!p.date) return
-      const ref = p.reference ? `, ref ${p.reference}` : ''
+      const ref = p.reference && p.reference !== q.number ? `, ref ${p.reference}` : ''
       entries.push({
         date: p.date,
         label: `${PREPAY_REFERENCE} received${p.method ? ` – ${p.method}` : ''} (quote ${q.number || ''}${ref})`,

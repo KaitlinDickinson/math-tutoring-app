@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Modal from './Modal'
 import StatementDocument from './StatementDocument'
 import { updateInvoice } from '../lib/db'
 import {
   buildStatement, buildMonthlyInvoice, periodLabel, elementPdfBlob, downloadBlob, pdfPageSizePx, formatDate, todayISO, upfrontFrom
 } from '../lib/helpers'
+import { isPrepaid } from '../lib/quotes'
 
 const fullName = (s) => `${s.firstName} ${s.lastName}`
 const pad = (n) => String(n).padStart(2, '0')
@@ -15,6 +16,8 @@ const fromInput = (v) => ({ year: Number(v.slice(0, 4)), month: Number(v.slice(5
 // `invoices` are the saved invoices (one per student per month). "Bill booked
 // lessons up front" switches the same setting as the invoice editor on every
 // month from this one to the "To" month, so invoices and statement agree.
+// Prepaid students are always billed up front, so they don't get the switch,
+// and their statement runs to the month they're billed ahead for.
 // `asPage` shows it as the Billing > Statements page instead of a pop-up.
 export default function StatementModal({ students, invoices, quotes = [], sessions, bookings, settings, onCreateInvoice, onClose, asPage, initialStudentId }) {
   const today = new Date()
@@ -39,6 +42,20 @@ export default function StatementModal({ students, invoices, quotes = [], sessio
     .filter((s) => !q || fullName(s).toLowerCase().includes(q))
   const student = students.find((s) => s.id === studentId) || null
 
+  // Picking a student whose invoices run past the "To" month (prepaid
+  // students are billed a month ahead) moves "To" up to their latest one, so
+  // the statement shows what their payments paid for.
+  useEffect(() => {
+    if (!studentId) return
+    const latest = invoices.filter((inv) => inv.studentId === studentId)
+      .reduce((m, inv) => Math.max(m, inv.year * 12 + inv.month), -1)
+    if (latest < 0) return
+    setToValue((v) => {
+      const cur = Number(v.slice(0, 4)) * 12 + Number(v.slice(5, 7)) - 1
+      return latest > cur ? toInput({ year: Math.floor(latest / 12), month: latest % 12 }) : v
+    })
+  }, [studentId]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // A range picked back to front is read the right way round.
   const [from, to] = [fromInput(fromValue), fromInput(toValue)].sort((a, b) => (a.year - b.year) || (a.month - b.month))
   const validRange = /^\d{4}-\d{2}$/.test(fromValue) && /^\d{4}-\d{2}$/.test(toValue)
@@ -53,7 +70,7 @@ export default function StatementModal({ students, invoices, quotes = [], sessio
   const monthNo = (ym) => ym.year * 12 + ym.month
   const thisMonth = { year: today.getFullYear(), month: today.getMonth() }
   const upfrontMonths = []
-  if (student && validRange) {
+  if (student && validRange && !isPrepaid(student)) {
     for (let n = monthNo(thisMonth); n <= monthNo(to); n++) upfrontMonths.push({ year: Math.floor(n / 12), month: n % 12 })
   }
   const invoiceFor = ({ year, month }) => invoices.find((inv) => inv.studentId === student?.id && inv.year === year && inv.month === month)
