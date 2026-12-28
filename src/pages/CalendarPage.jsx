@@ -17,7 +17,11 @@ const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 export default function CalendarPage() {
   const [view, setView] = useState('month') // 'month' | 'day'
-  const [cursor, setCursor] = useState(new Date())
+  // ?date=yyyy-MM-dd (e.g. "Show on calendar" after accepting a quote) opens that month.
+  const [cursor, setCursor] = useState(() => {
+    const d = new URLSearchParams(window.location.search).get('date')
+    return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))) : new Date()
+  })
   const [students, setStudents] = useState([])
   const [bookings, setBookings] = useState([])
   const [groups, setGroups] = useState([])

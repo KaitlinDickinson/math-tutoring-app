@@ -224,7 +224,7 @@ export default function QuoteEditor({ quote, initial = {}, students, settings, q
             {slots.map((s, i) => (
               <div key={i} className="quote-slot">
                 <div className="pill-row quote-days" role="radiogroup" aria-label="Day of the week">
-                  {WEEKDAYS.filter((w) => w.v !== 0).map((w) => (
+                  {WEEKDAYS.map((w) => (
                     <button key={w.v} type="button" role="radio" aria-checked={Number(s.day) === w.v} className={`pill ${Number(s.day) === w.v ? 'active' : ''}`} onClick={() => patchSlot(i, { day: w.v })}>{w.short}</button>
                   ))}
                 </div>

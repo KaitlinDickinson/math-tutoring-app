@@ -45,6 +45,7 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
   const [accepting, setAccepting] = useState(null)
   const [paying, setPaying] = useState(null)
   const [message, setMessage] = useState('')
+  const [messageDate, setMessageDate] = useState(null) // first lesson, for "Show on calendar"
   const [preparing, setPreparing] = useState(false)
 
   // How many prepaid students next month's quotes can be made for (the badge on Prepare).
@@ -117,7 +118,12 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
         </div>
       </div>
 
-      {message && <div className="settings-message ok" style={{ margin: '0 0 12px' }}>{message}</div>}
+      {message && (
+        <div className="settings-message ok auto-quotes-note">
+          <span>{message}</span>
+          {messageDate && <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate(`/admin/calendar?date=${messageDate}`)}>Show on calendar</button>}
+        </div>
+      )}
       {autoDrafts.length > 0 && !message && (
         <div className="settings-message ok auto-quotes-note">
           <span>
@@ -240,7 +246,7 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
           quotes={quotes}
           settings={settings}
           onClose={() => setPreparing(false)}
-          onDone={(msg) => { setPreparing(false); setFilter('outstanding'); setMessage(msg) }}
+          onDone={(msg) => { setPreparing(false); setFilter('outstanding'); setMessage(msg); setMessageDate(null) }}
         />
       )}
       {accepting && (
@@ -249,7 +255,7 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
           students={students}
           bookings={bookings}
           onClose={() => setAccepting(null)}
-          onDone={(msg) => { setAccepting(null); setViewingId(null); setMessage(msg) }}
+          onDone={(msg, date) => { setAccepting(null); setViewingId(null); setMessage(msg); setMessageDate(date || null) }}
         />
       )}
       {paying && (

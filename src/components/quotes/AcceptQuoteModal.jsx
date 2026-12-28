@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import Modal from '../Modal'
 import { acceptQuote } from '../../lib/db'
-import { formatCurrency, formatDate, todayISO, nowStamp } from '../../lib/helpers'
+import { formatCurrency, formatDate, todayISO, nowStamp, occursOnDate } from '../../lib/helpers'
 import { slotLabel, slotSkipDates, slotRange, isPrepaid, weekdayName, continuingBooking, slotOnCalendar, PREPAY_REFERENCE } from '../../lib/quotes'
 
 const METHODS = ['EFT', 'Card', 'Cash']
@@ -29,16 +29,20 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
   const continuing = useMemo(() => (quote.slots || []).map((slot) =>
     (student ? continuingBooking(bookings, student, slot, quote.from) : null)), [quote, bookings, student])
 
+  // The dates a slot's lessons are on.
+  const slotDates = (i) => lessons.filter((l) => l.slot === i && l.on).map((l) => l.date)
+
   // Per slot: 'new', 'skip', 'continue:<id>', or the id of a booking to join.
-  // Lessons already on the calendar (a quote made from it) are left alone;
-  // then carrying on last month's booking; a group slot whose time matches
-  // an existing booking joins it.
+  // "Already on the calendar" only when every one of the quote's lessons
+  // really is; then carrying on last month's booking; a group slot joins an
+  // existing group lesson at that time only if it covers all the dates.
+  // Otherwise a new booking (which skips dates the student already has).
   const [choice, setChoice] = useState(() => (quote.slots || []).map((slot, i) => {
     if (slotOnCalendar(bookings, quote.studentId, slot, lessons, i)) return 'skip'
     if (continuing[i]) return `continue:${continuing[i].id}`
-    const same = candidates[i].find((b) => b.startTime === slot.startTime && b.endTime === slot.endTime)
-    if (same && same.studentIds?.includes(quote.studentId)) return 'skip'
-    return same && slot.type === 'group' ? same.id : 'new'
+    const covers = (b) => slotDates(i).every((d) => occursOnDate(b, d))
+    const group = slot.type === 'group' && candidates[i].find((b) => b.startTime === slot.startTime && b.endTime === slot.endTime && covers(b))
+    return group ? group.id : 'new'
   }))
   const [prepaid, setPrepaid] = useState(true)
   const [payDate, setPayDate] = useState(todayISO())
@@ -74,6 +78,10 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
         if (c === 'new') {
           const range = slotRange(lessons, i)
           if (!range) return
+          // Dates the student already has a lesson at this time aren't booked twice.
+          const mine = (bookings || []).filter((b) => b.studentIds?.includes(student.id) && b.startTime === slot.startTime && b.endTime === slot.endTime)
+          const already = slotDates(i).filter((d) => mine.some((b) => occursOnDate(b, d)))
+          if (already.length === slotDates(i).length) return
           newBookings.push({
             type: slot.type || 'individual',
             mode: slot.mode || 'inPerson',
@@ -86,7 +94,7 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
             daysOfWeek: [Number(slot.day)],
             studentIds: [student.id],
             ratesOverride: rate !== Number(student.hourlyRate) ? { [student.id]: rate } : {},
-            skipDates: slotSkipDates(lessons, i),
+            skipDates: [...slotSkipDates(lessons, i), ...already],
             quoteId: quote.id
           })
         } else {
@@ -122,8 +130,9 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
           payments
         }
       })
-      const onCal = newBookings.length + joins.length + continues.length
-      onDone(`Quote ${quote.number} accepted${onCal ? `: ${onCal} weekly lesson${onCal === 1 ? '' : 's'} on the calendar` : ''}${amount > 0 ? `, ${formatCurrency(amount)} payment recorded` : ''}.`)
+      const placed = (quote.slots || []).every((slot, i) => choice[i] !== 'skip' || slotOnCalendar(bookings, student.id, slot, lessons, i))
+      const firstLesson = lessons.filter((l) => l.on).map((l) => l.date).sort()[0] || quote.from
+      onDone(`Quote ${quote.number} accepted${placed ? `: ${quote.lessonCount} lesson${quote.lessonCount === 1 ? '' : 's'} on the calendar from ${formatDate(firstLesson, 'd MMM')}` : ''}${amount > 0 ? `, ${formatCurrency(amount)} payment recorded` : ''}.`, placed ? firstLesson : null)
     } catch (err) {
       setError(`Couldn't accept the quote (${err.code || err.message}). Please try again.`)
       setSaving(false)
