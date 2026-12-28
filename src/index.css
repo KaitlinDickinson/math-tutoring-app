@@ -706,6 +706,7 @@ table.ledger tr:hover td { background: #fafbf9; }
 .search-wrap.search-sm input { padding: 10px 12px 10px 36px; font-size: 14px; }
 .search-wrap.search-sm .search-icon { left: 12px; font-size: 13px; }
 .cal-toggle .tab-count { margin-left: 6px; }
+.month-select { padding: 8px 32px 8px 12px; border: 1px solid #cdd3de; border-radius: var(--radius); background: var(--white); font-size: 13px; font-weight: 600; color: var(--ink); }
 
 /* Invoices: one line per invoice, plain coloured status text */
 .invoice-tabs { align-items: center; flex-wrap: wrap; margin-bottom: 16px; }

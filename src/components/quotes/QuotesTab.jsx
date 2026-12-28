@@ -4,7 +4,7 @@ import QuoteView from './QuoteView'
 import AcceptQuoteModal, { QuotePaymentsModal } from './AcceptQuoteModal'
 import PrepareQuotesModal from './PrepareQuotesModal'
 import { updateQuote } from '../../lib/db'
-import { formatCurrency, formatDate, todayISO } from '../../lib/helpers'
+import { formatCurrency, formatDate, todayISO, monthLabel } from '../../lib/helpers'
 import { QUOTE_STATUSES, isPrepaid, prepaidBalance, paidLessonsAhead, lessonsLeftNote, monthPeriod, monthQuoteRows } from '../../lib/quotes'
 
 const FILTERS = [
@@ -23,6 +23,7 @@ const fullName = (s) => `${s.firstName} ${s.lastName}`.trim()
 export default function QuotesTab({ quotes, students, bookings, invoices, settings, startNew, onStarted }) {
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
+  const [month, setMonth] = useState('all') // 'all' or 'yyyy-MM'
   const [editing, setEditing] = useState(null) // { quote } or { initial }
   const [viewingId, setViewingId] = useState(null)
   const [accepting, setAccepting] = useState(null)
@@ -41,11 +42,27 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
     onStarted?.()
   }, [startNew]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Every month any quote covers, for the month filter (earliest first).
+  const months = useMemo(() => {
+    const keys = new Set()
+    quotes.forEach((x) => {
+      if (!x.from || !x.to) return
+      let n = Number(x.from.slice(0, 4)) * 12 + Number(x.from.slice(5, 7)) - 1
+      const last = Number(x.to.slice(0, 4)) * 12 + Number(x.to.slice(5, 7)) - 1
+      for (; n <= last; n++) keys.add(`${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, '0')}`)
+    })
+    return [...keys].sort()
+  }, [quotes])
+  // A quote is in a month when its period runs into that month.
+  const inMonth = (x) => month === 'all' || (!!x.from && !!x.to && x.from.slice(0, 7) <= month && x.to.slice(0, 7) >= month)
+  const monthName = month === 'all' ? '' : monthLabel(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1)
+
   const q = query.trim().toLowerCase()
   const list = useMemo(() => [...quotes]
     .filter((x) => filter === 'all' || (filter === 'approved' ? x.status === 'accepted' : quoteOwed(x) > 0))
+    .filter(inMonth)
     .filter((x) => !q || (x.studentName || '').toLowerCase().includes(q) || (x.number || '').toLowerCase().includes(q))
-    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')), [quotes, filter, q])
+    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')), [quotes, filter, q, month]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The invoices an approved quote pays: the student's invoices for the months it covers.
   const invoicesFor = (x) => {
@@ -76,6 +93,10 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
         <div className="cal-toggle" role="group" aria-label="Which quotes">
           {FILTERS.map((f) => <button key={f.key} type="button" className={filter === f.key ? 'active' : ''} onClick={() => setFilter(f.key)}>{f.label}</button>)}
         </div>
+        <select className="month-select" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month">
+          <option value="all">All months</option>
+          {months.map((k) => <option key={k} value={k}>{monthLabel(Number(k.slice(0, 4)), Number(k.slice(5, 7)) - 1)}</option>)}
+        </select>
         <div style={{ display: 'flex', gap: 10, flex: 1, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           <div className="search-wrap search-sm" style={{ maxWidth: 280, flex: 1 }}>
             <span className="search-icon">🔍</span>
@@ -134,7 +155,8 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
               })}
               {list.length === 0 && (
                 <tr><td colSpan={showInvoices ? 8 : 7}><div className="empty-state">
-                  {q ? `No quotes match "${query.trim()}".`
+                  {q ? `No quotes match "${query.trim()}"${monthName ? ` in ${monthName}` : ''}.`
+                    : monthName ? `No ${filter === 'approved' ? 'approved ' : filter === 'outstanding' ? 'outstanding ' : ''}quotes for ${monthName}.`
                     : filter === 'approved' ? 'No approved quotes yet.'
                       : filter === 'outstanding' ? 'Every quote has been paid.' : 'No quotes yet. Press + New quote to make one.'}
                 </div></td></tr>
