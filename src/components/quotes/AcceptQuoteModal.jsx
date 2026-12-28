@@ -41,7 +41,9 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
     if (slotOnCalendar(bookings, quote.studentId, slot, lessons, i)) return 'skip'
     if (continuing[i]) return `continue:${continuing[i].id}`
     const covers = (b) => slotDates(i).every((d) => occursOnDate(b, d))
-    const group = slot.type === 'group' && candidates[i].find((b) => b.startTime === slot.startTime && b.endTime === slot.endTime && covers(b))
+    // The group's own lesson (same name) first.
+    const fits = candidates[i].filter((b) => b.startTime === slot.startTime && b.endTime === slot.endTime && covers(b))
+    const group = slot.type === 'group' && (fits.find((b) => slot.title && b.title === slot.title) || fits[0])
     return group ? group.id : 'new'
   }))
   const [prepaid, setPrepaid] = useState(true)

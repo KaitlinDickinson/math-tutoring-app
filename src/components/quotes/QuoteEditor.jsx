@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { addDays, format } from 'date-fns'
 import Modal from '../Modal'
 import QuoteDocument from './QuoteDocument'
-import { addNumberedQuote, updateQuote } from '../../lib/db'
+import { addNumberedQuote, updateQuote, listenGroups } from '../../lib/db'
 import { formatCurrency, formatDate, monthLabel, todayISO, nowStamp } from '../../lib/helpers'
 import {
   WEEKDAYS, closedDays, quoteLessons, quoteTotals, monthPresets, defaultMonthPreset, usualSlots, isPrepaid, studentBursary, DEFAULT_QUOTE_VALID_DAYS, EMPTY_SPONSOR
@@ -58,8 +58,31 @@ export default function QuoteEditor({ quote, initial = {}, students, settings, q
   const [note, setNote] = useState(quote?.note ?? quoteSettings.note ?? '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  // Saved groups (Students > Groups), for a group lesson's Group list. Optional.
+  const [groups, setGroups] = useState([])
+  useEffect(() => listenGroups(setGroups, () => setGroups([])), [])
 
   const student = students.find((s) => s.id === studentId) || null
+  // The student's own groups first in the list.
+  const groupOptions = [...groups].sort((a, b) =>
+    (Number(!!b.studentIds?.includes(studentId)) - Number(!!a.studentIds?.includes(studentId))) || (a.name || '').localeCompare(b.name || ''))
+
+  // Choosing a group names the lesson after it, and takes the day, time and
+  // format from that group's lesson on the calendar, if it has one.
+  const pickGroup = (i, groupId) => {
+    const g = groups.find((x) => x.id === groupId)
+    if (!g) { patchSlot(i, { groupId: '', title: '' }); return }
+    const members = new Set(g.studentIds || [])
+    const lesson = bookings
+      .filter((b) => b.repeat === 'weekly' && b.type === 'group' && b.endDate >= todayISO() &&
+        (b.title === g.name || b.studentIds?.some((id) => members.has(id))))
+      .sort((a, b) => Number(b.title === g.name) - Number(a.title === g.name) || (b.endDate || '').localeCompare(a.endDate || ''))[0]
+    patchSlot(i, {
+      groupId: g.id,
+      title: g.name,
+      ...(lesson ? { day: Number(lesson.daysOfWeek?.[0] ?? 1), startTime: lesson.startTime, endTime: lesson.endTime, mode: lesson.mode === 'online' ? 'online' : 'inPerson' } : {})
+    })
+  }
 
   // Picking a student fills in their usual lessons (or just their rate),
   // bursary and discount.
@@ -239,11 +262,21 @@ export default function QuoteEditor({ quote, initial = {}, students, settings, q
                     </select>
                   </label>
                   <label>Type
-                    <select value={s.type} onChange={(e) => patchSlot(i, { type: e.target.value })}>
+                    <select value={s.type} onChange={(e) => patchSlot(i, e.target.value === 'group' ? { type: 'group' } : { type: e.target.value, groupId: '', title: '' })}>
                       <option value="individual">Individual</option>
                       <option value="group">Group</option>
                     </select>
                   </label>
+                  {s.type === 'group' && (
+                    <label>Group
+                      <select value={s.groupId || groups.find((g) => s.title && g.name === s.title)?.id || ''} onChange={(e) => pickGroup(i, e.target.value)}>
+                        <option value="">{groups.length ? 'Choose a group…' : 'No saved groups yet'}</option>
+                        {groupOptions.map((g) => (
+                          <option key={g.id} value={g.id}>{g.name}{studentId && g.studentIds?.includes(studentId) ? ' ✓' : ''}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   {slots.length > 1 && <button type="button" className="btn-link" onClick={() => removeSlot(i)}>Remove</button>}
                 </div>
               </div>
