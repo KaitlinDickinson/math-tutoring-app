@@ -710,7 +710,17 @@ table.ledger tr:hover td { background: #fafbf9; }
 /* Invoices: one line per invoice, plain coloured status text */
 .invoice-tabs { align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
 .tab-bar-extra { margin-left: auto; display: flex; align-items: center; font-size: 14px; color: var(--ink-soft); padding: 6px 0; }
-.tab-total strong { font-family: var(--font-serif); font-size: 20px; font-weight: 600; color: var(--ink); margin-left: 4px; }
+.big-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 18px; }
+.big-card { padding: 20px 24px; background: var(--white); border: 1px solid var(--paper-line); border-left: 4px solid var(--amber); border-radius: var(--radius); }
+.big-card-paid { border-left-color: var(--accent); }
+.big-card-label { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.big-card-amount { font-family: var(--font-serif); font-size: 38px; line-height: 1.15; margin-top: 2px; color: var(--ink); }
+.big-card-note { font-size: 13px; color: var(--ink-faint); margin-top: 4px; }
+@media (max-width: 600px) {
+  .big-cards { gap: 10px; }
+  .big-card { padding: 14px 16px; }
+  .big-card-amount { font-size: 26px; }
+}
 .month-nav { display: inline-flex; align-items: center; gap: 6px; }
 .tab-bar .month-nav button {
   margin: 0; padding: 4px 10px; border: 1px solid #cdd3de; border-radius: var(--radius);

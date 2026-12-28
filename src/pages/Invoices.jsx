@@ -269,7 +269,7 @@ export default function Invoices() {
       prepaid += autoPrepayment(invoice)
       unpaid += amountOwed(invoice)
     })
-    return { billed, prepaid, unpaid }
+    return { billed, prepaid, unpaid, paid: billed - unpaid }
   }, [monthRows])
 
   const shiftMonth = (delta) => setCursor(({ year, month }) => {
@@ -357,6 +357,8 @@ export default function Invoices() {
   const isThisMonth = cursor.year === today.getFullYear() && cursor.month === today.getMonth()
   const openEditor = (studentId, year, month) => { setViewing(null); setEditing({ studentId, year, month }) }
   const dueDay = settings.billing?.dueDay
+  // Paid so far towards the invoices on the Outstanding tab (part payments, and the ones paid in advance).
+  const paidOnPage = [...outstanding.list, ...paidAhead].reduce((sum, inv) => sum + Math.min(totalPaid(inv), inv.total), 0)
   const row = (inv, showMonth) => (
     <InvoiceRow key={inv.id} invoice={inv} showMonth={showMonth} dueDay={dueDay} onOpen={() => setViewing(inv)} onMarkPaid={() => setMarkingPaid(inv)} />
   )
@@ -392,12 +394,7 @@ export default function Invoices() {
           ))}
         </div>
         <div className="tab-bar-extra">
-          {tab === 'outstanding' ? (
-            <span className="tab-total">
-              {q ? `Owed by "${query.trim()}"` : 'Total owed'} <strong>{formatCurrency(outstanding.total)}</strong>
-              {outstanding.ahead > 0 && <span className="muted"> · incl. {formatCurrency(outstanding.ahead)} billed ahead</span>}
-            </span>
-          ) : (
+          {tab === 'month' && (
             <span className="month-nav">
               {!isThisMonth && <button type="button" className="month-today" onClick={() => setCursor({ year: today.getFullYear(), month: today.getMonth() })}>This month</button>}
               <button type="button" onClick={() => shiftMonth(-1)} aria-label="Previous month">←</button>
@@ -407,6 +404,22 @@ export default function Invoices() {
           )}
         </div>
       </div>
+
+      {tab === 'outstanding' ? (
+        <BigCards
+          owed={outstanding.total}
+          owedNote={q ? `For "${query.trim()}"` : outstanding.ahead > 0 ? `Includes ${formatCurrency(outstanding.ahead)} billed ahead for next month` : 'Everything still to be paid'}
+          paid={paidOnPage}
+          paidNote={paidAhead.length > 0 ? `Includes ${formatCurrency(paidAhead.reduce((s, inv) => s + inv.total, 0))} paid in advance` : 'Part payments on the invoices below'}
+        />
+      ) : (
+        <BigCards
+          owed={monthTotals.unpaid}
+          owedNote={`For ${monthLabel(cursor.year, cursor.month)}`}
+          paid={monthTotals.paid}
+          paidNote={monthTotals.prepaid > 0 ? `Includes ${formatCurrency(monthTotals.prepaid)} from prepayments` : `Of ${formatCurrency(monthTotals.billed)} billed`}
+        />
+      )}
 
       {tab === 'outstanding' ? (
         <div className="panel" data-tour="invoices-table">
@@ -513,6 +526,24 @@ export default function Invoices() {
         />
       )}
     </>
+  )
+}
+
+// The two big figures above the table: what's still owed, and what's been paid.
+function BigCards({ owed, owedNote, paid, paidNote }) {
+  return (
+    <div className="big-cards">
+      <div className="big-card big-card-owed">
+        <div className="big-card-label">Amount outstanding</div>
+        <div className="big-card-amount">{formatCurrency(owed)}</div>
+        <div className="big-card-note">{owedNote}</div>
+      </div>
+      <div className="big-card big-card-paid">
+        <div className="big-card-label">Paid</div>
+        <div className="big-card-amount">{formatCurrency(paid)}</div>
+        <div className="big-card-note">{paidNote}</div>
+      </div>
+    </div>
   )
 }
 
