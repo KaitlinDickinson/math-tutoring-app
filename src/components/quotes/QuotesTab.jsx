@@ -56,7 +56,7 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
           {FILTERS.map((f) => <button key={f.key} type="button" className={filter === f.key ? 'active' : ''} onClick={() => setFilter(f.key)}>{f.label}</button>)}
         </div>
         <div style={{ display: 'flex', gap: 10, flex: 1, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-          <div className="search-wrap" style={{ maxWidth: 280, flex: 1 }}>
+          <div className="search-wrap search-sm" style={{ maxWidth: 280, flex: 1 }}>
             <span className="search-icon">🔍</span>
             <input placeholder="Search student or quote no.…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search quotes" />
           </div>
