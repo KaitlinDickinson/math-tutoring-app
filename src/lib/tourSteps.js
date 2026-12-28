@@ -7,7 +7,7 @@
 // each, for the person using the site.
 
 // Bump this when the tour changes, so it's offered again once.
-export const TOUR_VERSION = '2027-monthly'
+export const TOUR_VERSION = '2027-prepare'
 
 export const TOUR_STEPS = [
   {
@@ -22,10 +22,10 @@ export const TOUR_STEPS = [
     body: 'Once a year, add your closed days here so quotes skip them.'
   },
   {
-    path: '/admin/students',
-    target: 'student-quote',
-    title: '2. Make a quote',
-    body: 'Press Quote next to the student, pick this month or next, and tick their lesson days.'
+    path: '/admin/billing/quotes',
+    target: 'prepare-quotes',
+    title: '2. Make next month’s quotes',
+    body: 'Around the 20th, press Prepare monthly quotes. They’re made from the calendar, or last month’s lessons.'
   },
   {
     path: '/admin/billing/quotes',

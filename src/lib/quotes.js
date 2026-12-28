@@ -1,5 +1,5 @@
 import { format, parseISO, addDays } from 'date-fns'
-import { durationHours, formatCurrency, formatDate, invoicePayments, totalPaid, CREDIT_METHOD } from './helpers.js'
+import { durationHours, formatCurrency, formatDate, invoicePayments, totalPaid, CREDIT_METHOD, bookingRate, occursOnDate } from './helpers.js'
 
 const pad = (n) => String(n).padStart(2, '0')
 const iso = (d) => format(d, 'yyyy-MM-dd')
@@ -118,6 +118,192 @@ export function lessonsLeftNote(left, owing = 0) {
   if (left == null || left > LOW_BALANCE_LESSONS) return null
   if (left <= 0) return { text: owing > 0 ? 'No paid lessons left · waiting for payment' : 'No paid lessons left', tone: 'late' }
   return { text: `${left} lesson${left === 1 ? '' : 's'} left`, tone: left === 1 ? 'late' : 'owed' }
+}
+
+// ---------- Recurring monthly quotes ----------
+
+/** A whole calendar month as a quote period ({ key, name, from, to }). */
+export function monthPeriod(year, month) {
+  const first = new Date(year, month, 1)
+  return { key: `${year}-${pad(month + 1)}`, name: format(first, 'MMMM yyyy'), from: iso(first), to: iso(new Date(year, month + 1, 0)) }
+}
+
+const slotKey = (s) => `${Number(s.day)}|${s.startTime}|${s.endTime}`
+const mondayFirst = (a, b) => ((Number(a.day) + 6) % 7) - ((Number(b.day) + 6) % 7) || a.startTime.localeCompare(b.startTime)
+
+/**
+ * A student's usual weekly lessons, as quote slots: their weekly bookings
+ * on the calendar that run this month or later (so the times, rate and
+ * format are what's really booked), or else the slots on their latest
+ * accepted quote. Monday first. Empty when there's nothing to go on.
+ */
+export function usualSlots(student, bookings, quotes, today) {
+  if (!student) return []
+  const monthStart = today.slice(0, 8) + '01'
+  const seen = new Map()
+  ;(bookings || [])
+    .filter((b) => b.repeat === 'weekly' && !b.walkIn && b.studentIds?.includes(student.id) && (!b.endDate || b.endDate >= monthStart))
+    .forEach((b) => (b.daysOfWeek || []).forEach((day) => {
+      const slot = {
+        day: Number(day), startTime: b.startTime, endTime: b.endTime, rate: bookingRate(b, student),
+        mode: b.mode === 'online' ? 'online' : 'inPerson', type: b.type || 'individual', title: b.title || ''
+      }
+      if (!seen.has(slotKey(slot))) seen.set(slotKey(slot), slot)
+    }))
+  if (seen.size) return [...seen.values()].sort(mondayFirst)
+  const last = (quotes || [])
+    .filter((x) => x.studentId === student.id && x.status === 'accepted' && x.slots?.length)
+    .sort((a, b) => (b.to || '').localeCompare(a.to || ''))[0]
+  return last ? last.slots.map((s) => ({ ...s, day: Number(s.day), rate: Number(s.rate) || 0 })).sort(mondayFirst) : []
+}
+
+/** Does the student already have a quote (not declined) for any of this period? */
+export const quoteFor = (quotes, studentId, period) => (quotes || []).find((x) =>
+  x.studentId === studentId && x.status !== 'declined' && x.from <= period.to && x.to >= period.from) || null
+
+/**
+ * A ready-made quote for one student and one month, from their usual
+ * lessons, with closed days left out and their bursary and discount: the
+ * same data the quote editor saves. Null when there are no lessons.
+ */
+export function prepareQuote({ student, slots, period, settings, today, skipped = [], included = [], fromCalendar = false }) {
+  const lessons = quoteLessons({ from: period.from, to: period.to, slots, skipped, included, closed: closedDays(settings, period.from, period.to) })
+  const b = studentBursary(student)
+  const qs = settings?.quotes || {}
+  const discountPercent = Number(isPrepaid(student) && student.prepayDiscount != null ? student.prepayDiscount : qs.discountPercent) || 0
+  const totals = quoteTotals(lessons, { bursaryPercent: b?.percent || 0, discountPercent })
+  if (totals.lessonCount === 0) return null
+  return {
+    date: today,
+    studentId: student.id,
+    studentName: `${student.firstName} ${student.lastName}`.trim(),
+    accountable: student.accountable || null,
+    periodName: period.name,
+    from: period.from,
+    to: period.to,
+    slots,
+    skipped,
+    included,
+    lessons,
+    ...totals,
+    fromCalendar,
+    bursaryPercent: b?.percent || 0,
+    bursarySponsor: b?.sponsor || '',
+    sponsor: b ? Object.fromEntries(Object.keys(EMPTY_SPONSOR).map((k) => [k, (b[k] || '').trim()])) : null,
+    discountPercent,
+    validUntil: iso(addDays(parseISO(today), Number(qs.validDays) || DEFAULT_QUOTE_VALID_DAYS)),
+    note: (qs.note || '').trim()
+  }
+}
+
+/**
+ * A student's lessons on the calendar in a period, one per booking per
+ * date (walk-ins left out): [{ date, slot }], the slot being that lesson's
+ * weekday, times, rate and format.
+ */
+export function calendarLessons(student, bookings, period) {
+  const mine = (bookings || []).filter((b) => !b.walkIn && b.studentIds?.includes(student.id))
+  const out = []
+  for (let d = parseISO(period.from); iso(d) <= period.to; d = addDays(d, 1)) {
+    const date = iso(d)
+    mine.forEach((b) => {
+      if (!occursOnDate(b, date)) return
+      out.push({ date, slot: {
+        day: d.getDay(), startTime: b.startTime, endTime: b.endTime, rate: bookingRate(b, student),
+        mode: b.mode === 'online' ? 'online' : 'inPerson', type: b.type || 'individual', title: b.title || ''
+      } })
+    })
+  }
+  return out
+}
+
+/**
+ * Quote slots that give exactly the lessons on the calendar: one slot per
+ * weekday + time + rate + format, then every other date those slots would
+ * fall on is left out (`skipped`), and any calendar lesson on a public
+ * holiday or closed day is put back (`included`).
+ */
+export function calendarQuoteParts(lessonsOnCal, period, settings) {
+  const fullKey = (s) => [s.day, s.startTime, s.endTime, s.rate, s.mode, s.type, s.title].join('|')
+  const slots = []
+  const index = new Map()
+  ;[...lessonsOnCal].sort((a, b) => mondayFirst(a.slot, b.slot)).forEach(({ slot }) => {
+    if (!index.has(fullKey(slot))) { index.set(fullKey(slot), slots.length); slots.push(slot) }
+  })
+  const want = new Set(lessonsOnCal.map((l) => `${index.get(fullKey(l.slot))}|${l.date}`))
+  const all = quoteLessons({ from: period.from, to: period.to, slots, closed: closedDays(settings, period.from, period.to) })
+  return {
+    slots,
+    skipped: all.filter((l) => !l.closed && !want.has(l.key)).map((l) => l.key),
+    included: all.filter((l) => l.closed && want.has(l.key)).map((l) => l.key)
+  }
+}
+
+/**
+ * Who a month's quotes can be prepared for, and the ready-made quote:
+ * - anyone with lessons on the calendar that month gets a quote for exactly
+ *   those lessons (`source: 'calendar'`), whether they prepay or not;
+ * - a prepaid student with nothing on the calendar yet gets last month's
+ *   usual lessons (`source: 'usual'`), carried on when it's accepted.
+ * `reason` says why there's no quote: 'has-quote' (with `existing`) or
+ * 'no-lessons'. Students who pay monthly and have no lessons are left out.
+ */
+export function monthQuoteRows({ students, bookings, quotes, settings, period, today }) {
+  const name = (s) => `${s.firstName} ${s.lastName}`.trim()
+  return (students || [])
+    .filter((s) => !s.archived)
+    .map((student) => {
+      const prepaid = isPrepaid(student)
+      const existing = quoteFor(quotes, student.id, period)
+      const onCal = calendarLessons(student, bookings, period)
+      let slots = []
+      let draft = null
+      let source = null
+      if (onCal.length) {
+        const parts = calendarQuoteParts(onCal, period, settings)
+        slots = parts.slots
+        source = 'calendar'
+        if (!existing) draft = prepareQuote({ student, slots, period, settings, today, skipped: parts.skipped, included: parts.included, fromCalendar: true })
+      } else if (prepaid) {
+        slots = usualSlots(student, bookings, quotes, today)
+        source = slots.length ? 'usual' : null
+        if (!existing && slots.length) draft = prepareQuote({ student, slots, period, settings, today })
+      } else {
+        return null
+      }
+      return { student, prepaid, slots, existing, draft, source, reason: existing ? 'has-quote' : draft ? null : 'no-lessons' }
+    })
+    .filter(Boolean)
+    .sort((a, b) => (!!a.reason - !!b.reason) || (b.prepaid - a.prepaid) || name(a.student).localeCompare(name(b.student)))
+}
+
+/**
+ * For accepting a quote: are all of this slot's lessons already on the
+ * calendar for the student (a quote made from the calendar)? Then nothing
+ * needs adding.
+ */
+export function slotOnCalendar(bookings, studentId, slot, lessons, slotIndex) {
+  const dates = (lessons || []).filter((l) => l.slot === slotIndex && l.on).map((l) => l.date)
+  if (!dates.length || !studentId) return false
+  const mine = (bookings || []).filter((b) => !b.walkIn && b.studentIds?.includes(studentId) && b.startTime === slot.startTime && b.endTime === slot.endTime)
+  return dates.every((d) => mine.some((b) => occursOnDate(b, d)))
+}
+
+/**
+ * For accepting a quote: the student's own weekly booking (theirs alone)
+ * on the same day and times that ends shortly before the quote starts, so
+ * it can be continued instead of adding a second booking. Same rate only.
+ */
+export function continuingBooking(bookings, student, slot, quoteFrom) {
+  const studentId = student.id
+  const monthBefore = iso(addDays(parseISO(quoteFrom), -35))
+  return (bookings || [])
+    .filter((b) => b.repeat === 'weekly' && !b.walkIn && b.studentIds?.length === 1 && b.studentIds[0] === studentId &&
+      b.daysOfWeek?.length === 1 && Number(b.daysOfWeek[0]) === Number(slot.day) &&
+      b.startTime === slot.startTime && b.endTime === slot.endTime &&
+      b.endDate && b.endDate < quoteFrom && b.endDate >= monthBefore &&
+      Number(bookingRate(b, student)) === Number(slot.rate))
+    .sort((a, b) => b.endDate.localeCompare(a.endDate))[0] || null
 }
 
 // ---------- Quote calculation ----------

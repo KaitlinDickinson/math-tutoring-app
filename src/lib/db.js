@@ -135,9 +135,11 @@ export const deleteQuote = (id) => deleteDoc(doc(db, 'quotes', id))
 /**
  * Accepting a quote in one go: new bookings, students added to existing
  * bookings, the student's billing plan, and the quote itself.
- * `newBookings`: booking data; `joins`: [{ bookingId, studentId, rate }].
+ * `newBookings`: booking data; `joins`: [{ bookingId, studentId, rate }];
+ * `continues`: [{ bookingId, endDate, skipDates }] — last month's weekly
+ * booking carried on to the end of this quote.
  */
-export async function acceptQuote({ quoteId, quotePatch, studentId, studentPatch, newBookings, joins }) {
+export async function acceptQuote({ quoteId, quotePatch, studentId, studentPatch, newBookings, joins, continues = [] }) {
   const batch = writeBatch(db)
   const bookingIds = []
   newBookings.forEach((b) => {
@@ -150,6 +152,12 @@ export async function acceptQuote({ quoteId, quotePatch, studentId, studentPatch
     if (j.rate != null) patch[`ratesOverride.${j.studentId}`] = j.rate
     batch.update(doc(db, 'bookings', j.bookingId), patch)
     bookingIds.push(j.bookingId)
+  })
+  continues.forEach((c) => {
+    const patch = { endDate: c.endDate }
+    if (c.skipDates?.length) patch.skipDates = arrayUnion(...c.skipDates)
+    batch.update(doc(db, 'bookings', c.bookingId), patch)
+    bookingIds.push(c.bookingId)
   })
   if (studentPatch && Object.keys(studentPatch).length) batch.update(doc(db, 'students', studentId), studentPatch)
   batch.update(doc(db, 'quotes', quoteId), { ...quotePatch, bookingIds })

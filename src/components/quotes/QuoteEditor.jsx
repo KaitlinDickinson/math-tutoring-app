@@ -5,7 +5,7 @@ import QuoteDocument from './QuoteDocument'
 import { addNumberedQuote, updateQuote } from '../../lib/db'
 import { formatCurrency, formatDate, monthLabel, todayISO, nowStamp } from '../../lib/helpers'
 import {
-  WEEKDAYS, closedDays, quoteLessons, quoteTotals, monthPresets, defaultMonthPreset, isPrepaid, studentBursary, DEFAULT_QUOTE_VALID_DAYS, EMPTY_SPONSOR
+  WEEKDAYS, closedDays, quoteLessons, quoteTotals, monthPresets, defaultMonthPreset, usualSlots, isPrepaid, studentBursary, DEFAULT_QUOTE_VALID_DAYS, EMPTY_SPONSOR
 } from '../../lib/quotes'
 
 const fullName = (s) => `${s.firstName} ${s.lastName}`.trim()
@@ -13,9 +13,11 @@ const emptyParent = { name: '', surname: '', contact: '', email: '' }
 
 // Makes or edits a quote. Everything that can come from somewhere else does:
 // the student's parent, rate, bursary and prepay discount, and the days the
-// studio is closed (Settings > Quotes). A quote is normally for one month. Marisa ticks
+// studio is closed (Settings > Quotes). A quote is normally for one month.
+// For a student who already has lessons, their usual weekly lessons (from
+// the calendar, or their last quote) are filled in too. Marisa ticks
 // the days per week and checks the dates; the quote preview updates as she goes.
-export default function QuoteEditor({ quote, initial = {}, students, settings, onSaved, onClose }) {
+export default function QuoteEditor({ quote, initial = {}, students, settings, quotes = [], bookings = [], onSaved, onClose }) {
   const quoteSettings = settings?.quotes || {}
   const presets = useMemo(() => monthPresets(todayISO()), [])
   const active = useMemo(() => [...students].filter((s) => !s.archived || s.id === quote?.studentId || s.id === initial.studentId)
@@ -32,9 +34,14 @@ export default function QuoteEditor({ quote, initial = {}, students, settings, o
   const [periodName, setPeriodName] = useState(quote?.periodName ?? startPeriod.name)
   const [from, setFrom] = useState(quote?.from || startPeriod.from)
   const [to, setTo] = useState(quote?.to || startPeriod.to)
-  const [slots, setSlots] = useState(() => quote?.slots?.map((s) => ({ ...s, rate: String(s.rate) })) || [
-    { day: 1, startTime: '15:00', endTime: '16:00', rate: defaultRate(startStudent), mode: initial.mode === 'online' ? 'online' : 'inPerson', type: 'individual', title: '' }
-  ])
+  const usual = (s) => usualSlots(s, bookings, quotes, todayISO()).map((x) => ({ ...x, rate: String(x.rate) }))
+  const [slots, setSlots] = useState(() => {
+    if (quote?.slots) return quote.slots.map((s) => ({ ...s, rate: String(s.rate) }))
+    const known = usual(startStudent)
+    return known.length ? known : [
+      { day: 1, startTime: '15:00', endTime: '16:00', rate: defaultRate(startStudent), mode: initial.mode === 'online' ? 'online' : 'inPerson', type: 'individual', title: '' }
+    ]
+  })
   const [skipped, setSkipped] = useState(quote?.skipped || [])
   const [included, setIncluded] = useState(quote?.included || [])
   const studentBurs = studentBursary(startStudent)
@@ -54,12 +61,14 @@ export default function QuoteEditor({ quote, initial = {}, students, settings, o
 
   const student = students.find((s) => s.id === studentId) || null
 
-  // Picking a student fills in their rate, bursary and discount.
+  // Picking a student fills in their usual lessons (or just their rate),
+  // bursary and discount.
   const pickStudent = (id) => {
     setStudentId(id)
     const s = students.find((x) => x.id === id)
     if (!s) return
-    setSlots((list) => list.map((slot) => ({ ...slot, rate: defaultRate(s) })))
+    const known = quote ? [] : usual(s)
+    if (known.length) { setSlots(known); setSkipped([]); setIncluded([]) } else setSlots((list) => list.map((slot) => ({ ...slot, rate: defaultRate(s) })))
     const b = studentBursary(s)
     setHasBursary(!!b)
     setBursaryPercent(String(b?.percent ?? ''))

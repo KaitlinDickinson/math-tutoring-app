@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import Modal from '../Modal'
 import { acceptQuote } from '../../lib/db'
 import { formatCurrency, formatDate, todayISO, nowStamp } from '../../lib/helpers'
-import { slotLabel, slotSkipDates, slotRange, isPrepaid, weekdayName, PREPAY_REFERENCE } from '../../lib/quotes'
+import { slotLabel, slotSkipDates, slotRange, isPrepaid, weekdayName, continuingBooking, slotOnCalendar, PREPAY_REFERENCE } from '../../lib/quotes'
 
 const METHODS = ['EFT', 'Card', 'Cash']
 const fullName = (s) => `${s.firstName} ${s.lastName}`.trim()
@@ -24,9 +24,18 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
     b.repeat === 'weekly' && b.daysOfWeek?.includes(Number(slot.day)) && b.endDate >= quote.from && b.startDate <= quote.to
   ).sort((a, b) => a.startTime.localeCompare(b.startTime))), [quote, bookings])
 
-  // Per slot: 'new', 'skip', or the id of a booking to join. A group slot
-  // whose time matches an existing booking joins it by default.
+  // Last month's own weekly booking at the same time, which this quote can
+  // simply carry on (one booking on the calendar, not one per month).
+  const continuing = useMemo(() => (quote.slots || []).map((slot) =>
+    (student ? continuingBooking(bookings, student, slot, quote.from) : null)), [quote, bookings, student])
+
+  // Per slot: 'new', 'skip', 'continue:<id>', or the id of a booking to join.
+  // Lessons already on the calendar (a quote made from it) are left alone;
+  // then carrying on last month's booking; a group slot whose time matches
+  // an existing booking joins it.
   const [choice, setChoice] = useState(() => (quote.slots || []).map((slot, i) => {
+    if (slotOnCalendar(bookings, quote.studentId, slot, lessons, i)) return 'skip'
+    if (continuing[i]) return `continue:${continuing[i].id}`
     const same = candidates[i].find((b) => b.startTime === slot.startTime && b.endTime === slot.endTime)
     if (same && same.studentIds?.includes(quote.studentId)) return 'skip'
     return same && slot.type === 'group' ? same.id : 'new'
@@ -51,10 +60,17 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
     try {
       const newBookings = []
       const joins = []
+      const continues = []
       ;(quote.slots || []).forEach((slot, i) => {
-        const c = choice[i]
+        // A carried-on booking must still be this student's (the student may have been changed).
+        const c = choice[i].startsWith('continue:') && continuing[i]?.id !== choice[i].slice(9) ? 'new' : choice[i]
         if (c === 'skip') return
         const rate = Number(slot.rate) || 0
+        if (c.startsWith('continue:')) {
+          const range = slotRange(lessons, i)
+          if (range) continues.push({ bookingId: c.slice(9), endDate: range.endDate, skipDates: slotSkipDates(lessons, i) })
+          return
+        }
         if (c === 'new') {
           const range = slotRange(lessons, i)
           if (!range) return
@@ -96,6 +112,7 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
         studentPatch,
         newBookings,
         joins,
+        continues,
         quotePatch: {
           status: 'accepted',
           acceptedAt: nowStamp(),
@@ -105,7 +122,8 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
           payments
         }
       })
-      onDone(`Quote ${quote.number} accepted${newBookings.length + joins.length ? `: ${newBookings.length + joins.length} weekly lesson${newBookings.length + joins.length === 1 ? '' : 's'} on the calendar` : ''}${amount > 0 ? `, ${formatCurrency(amount)} payment recorded` : ''}.`)
+      const onCal = newBookings.length + joins.length + continues.length
+      onDone(`Quote ${quote.number} accepted${onCal ? `: ${onCal} weekly lesson${onCal === 1 ? '' : 's'} on the calendar` : ''}${amount > 0 ? `, ${formatCurrency(amount)} payment recorded` : ''}.`)
     } catch (err) {
       setError(`Couldn't accept the quote (${err.code || err.message}). Please try again.`)
       setSaving(false)
@@ -147,6 +165,7 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
             <div key={i} className="accept-slot">
               <strong>{slotLabel(slot)}</strong>
               <select value={choice[i]} onChange={(e) => setChoice((c) => c.map((x, j) => (j === i ? e.target.value : x)))} aria-label={`Calendar for ${weekdayName(slot.day, true)}`}>
+                {continuing[i] && <option value={`continue:${continuing[i].id}`}>Carry on the booking that ends {formatDate(continuing[i].endDate, 'd MMM')}</option>}
                 <option value="new">New weekly booking{off ? ` (${off} day${off === 1 ? '' : 's'} off)` : ''}</option>
                 {candidates[i].map((b) => <option key={b.id} value={b.id}>Join {bookingName(b)}</option>)}
                 <option value="skip">Already on the calendar, leave it</option>
@@ -154,7 +173,7 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
             </div>
           )
         })}
-        <p className="field-hint">Public holidays and dates left out of the quote are skipped on new bookings. A lesson you join keeps that booking's dates.</p>
+        <p className="field-hint">Public holidays and dates left out of the quote are skipped. A booking carried on runs to the end of this quote; a lesson you join keeps that booking's dates.</p>
       </section>
 
       <section className="quote-step">

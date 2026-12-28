@@ -276,3 +276,93 @@ test('due dates: monthly per Settings, prepaid on the 1st, a mid-month quote on 
   assert.equal(mid.bookedCount, 5) // Wed 10, Mon 15, Wed 17, Mon 22, Wed 24
   assert.equal(invoiceDue(mid, '7').toDateString(), new Date(2027, 1, 10).toDateString())
 })
+
+// ---------- 5. Same lessons every month ----------
+
+import { usualSlots, prepareQuote, monthPeriod, monthQuoteRows, continuingBooking } from './quotes.js'
+
+test('recurring: next month\'s quote is copied from the calendar and matches the invoice it pays', () => {
+  const student = prepaidStudent({ prepaidFrom: '2027-02-01' })
+  const { quote: febQ, bookings } = febQuote(1600) // February: Mon & Wed at R200, bookings end in February
+  // Preparing March on 22 February.
+  const slots = usualSlots(student, bookings, [febQ], '2027-02-22')
+  assert.deepEqual(slots.map((s) => [s.day, s.startTime, s.rate, s.mode]), [[1, '15:00', 200, 'inPerson'], [3, '15:00', 200, 'inPerson']])
+  const march = monthPeriod(2027, 2)
+  const marQ = prepareQuote({ student, slots, period: march, settings: {}, today: '2027-02-22' })
+  // March 2027: Mondays 1, 8, 15, 22, 29 and Wednesdays 3, 10, 17, 24, 31; 22 March is
+  // Human Rights Day (observed) and 29 March is Family Day (Easter is 28 March).
+  assert.equal(marQ.lessonCount, 8)
+  assert.equal(marQ.total, 1600)
+  assert.equal(marQ.periodName, 'March 2027')
+  // Who still needs a March quote: this student (February's quote doesn't cover March).
+  const rows = monthQuoteRows({ students: [student], bookings, quotes: [febQ], settings: {}, period: march, today: '2027-02-22' })
+  assert.equal(rows[0].reason, null)
+  assert.equal(rows[0].draft.total, 1600)
+  // …but not for February, which already has a quote.
+  assert.equal(monthQuoteRows({ students: [student], bookings, quotes: [febQ], settings: {}, period: monthPeriod(2027, 1), today: '2027-01-22' })[0].reason, 'has-quote')
+
+  // Accepting March carries on February's bookings to the end of March.
+  const mon = continuingBooking(bookings, student, marQ.slots[0], march.from)
+  const wed = continuingBooking(bookings, student, marQ.slots[1], march.from)
+  assert.equal(mon.id, 'mon')
+  assert.equal(wed.id, 'wed')
+  const skip = marQ.lessons.filter((l) => !l.on).map((l) => l.date)
+  const extended = bookings.map((b) => ({ ...b, endDate: '2027-03-31', skipDates: [...(b.skipDates || []), ...skip.filter((d) => new Date(d).getDay() === b.daysOfWeek[0])] }))
+  const marPaid = { ...marQ, id: 'q2', number: 'Q2702', status: 'accepted', payments: [{ date: '2027-02-26', method: 'EFT', amount: 1600 }] }
+  const acc = account(student, { bookings: extended, quotes: [febQ, marPaid] }).sync([[2027, 1], [2027, 2]])
+  assert.equal(acc.invoice(2027, 2).total, marQ.total, "March's invoice = March's quote")
+  assert.equal(acc.invoice(2027, 2).status, 'paid')
+  const s = assertStatementMatches(acc, { year: 2027, month: 0 }, { year: 2027, month: 2 })
+  assert.equal(s.totalPayments, 3200)
+  assert.equal(s.closingBalance, 0)
+})
+
+test('recurring: a booking is only carried on when it is the student\'s own, same time and rate', () => {
+  const student = prepaidStudent()
+  const slot = { day: 1, startTime: '15:00', endTime: '16:00', rate: 200 }
+  const own = weekly('own', 1, '15:00', '16:00', '2027-02-01', '2027-02-22', { ratesOverride: { s1: 200 } })
+  assert.equal(continuingBooking([own], student, slot, '2027-03-01')?.id, 'own')
+  assert.equal(continuingBooking([{ ...own, studentIds: ['s1', 's2'] }], student, slot, '2027-03-01'), null, 'group lessons are joined, not stretched')
+  assert.equal(continuingBooking([own], student, { ...slot, rate: 250 }, '2027-03-01'), null, 'a new rate gets a new booking')
+  assert.equal(continuingBooking([own], student, { ...slot, startTime: '16:00', endTime: '17:00' }, '2027-03-01'), null)
+  assert.equal(continuingBooking([{ ...own, endDate: '2026-11-30' }], student, slot, '2027-03-01'), null, 'too long ago')
+  // The usual rate (no override on the booking) still counts as the same rate.
+  const plain = weekly('plain', 1, '15:00', '16:00', '2027-02-01', '2027-02-22')
+  assert.equal(continuingBooking([plain], student, { ...slot, rate: 250 }, '2027-03-01')?.id, 'plain')
+  // No calendar bookings any more: the last accepted quote's lessons are used.
+  const q = { studentId: 's1', status: 'accepted', to: '2027-02-28', slots: [{ day: '3', startTime: '10:00', endTime: '11:00', rate: '180' }] }
+  assert.deepEqual(usualSlots(student, [], [q], '2027-04-02').map((s) => [s.day, s.rate]), [[3, 180]])
+  assert.deepEqual(usualSlots(student, [], [], '2027-04-02'), [])
+})
+
+import { slotOnCalendar } from './quotes.js'
+
+test('calendar first: lessons booked in advance give next month\'s quote, and accepting adds nothing to the calendar', () => {
+  const lebo = { id: 's1', firstName: 'Lebo', lastName: 'K', hourlyRate: 250 } // pays monthly for now
+  const bookings = [
+    // Every Monday for the year, with 8 March off. Marisa left the two March
+    // public holidays (22nd and 29th) on the calendar: they're lessons.
+    weekly('mon', 1, '15:00', '16:00', '2027-01-04', '2027-12-27', { skipDates: ['2027-03-08'] }),
+    // A one-off Saturday lesson at R300.
+    { id: 'sat', type: 'individual', title: '', startTime: '10:00', endTime: '11:00', repeat: 'none', studentIds: ['s1'], startDate: '2027-03-13', endDate: '2027-03-13', ratesOverride: { s1: 300 } }
+  ]
+  const march = monthPeriod(2027, 2)
+  const [row] = monthQuoteRows({ students: [lebo], bookings, quotes: [], settings: {}, period: march, today: '2027-02-20' })
+  assert.equal(row.source, 'calendar')
+  assert.equal(row.prepaid, false) // listed, unticked, for a monthly payer
+  const q = row.draft
+  assert.deepEqual(q.lessons.filter((l) => l.on).map((l) => l.date), ['2027-03-01', '2027-03-13', '2027-03-15', '2027-03-22', '2027-03-29'])
+  assert.equal(q.total, 4 * 250 + 300)
+  assert.equal(q.fromCalendar, true)
+  // Accepting: every slot is already on the calendar, so nothing is added.
+  q.slots.forEach((slot, i) => assert.equal(slotOnCalendar(bookings, 's1', slot, q.lessons, i), true))
+
+  // Accepted with the POP: Lebo now prepays from 1 March.
+  const prepaid = { ...lebo, billingPlan: 'prepaid', prepaidFrom: march.from }
+  const accepted = { ...q, id: 'q1', number: 'Q2701', status: 'accepted', payments: [{ date: '2027-02-25', method: 'EFT', amount: q.total }] }
+  const acc = account(prepaid, { bookings, quotes: [accepted] }).sync([[2027, 2]])
+  assert.equal(acc.invoice(2027, 2).total, q.total, "March's invoice = the quote")
+  assert.equal(acc.invoice(2027, 2).status, 'paid')
+  const s = assertStatementMatches(acc, { year: 2027, month: 1 }, { year: 2027, month: 2 })
+  assert.equal(s.closingBalance, 0)
+})
