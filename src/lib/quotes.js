@@ -408,6 +408,52 @@ export const QUOTE_STATUSES = {
   declined: { label: 'Declined', badge: 'badge-declined' }
 }
 
+/** What a quote shows as, and the Quotes filters: by where its money is. */
+export const QUOTE_STATES = {
+  draft: { label: 'Draft', badge: 'badge-draft', hint: 'Made, not sent yet' },
+  awaiting: { label: 'Awaiting payment', badge: 'badge-unpaid', hint: 'Sent, or accepted but not paid in full' },
+  received: { label: 'Payment received', badge: 'badge-paid', hint: 'Paid in full' },
+  declined: { label: 'Declined', badge: 'badge-declined', hint: 'The parent said no' }
+}
+
+/** Money recorded on a quote. */
+export const quotePaid = (x) => round((x.payments || []).reduce((s, p) => s + (Number(p.amount) || 0), 0))
+
+/**
+ * Where a quote stands: 'draft' (made, not sent), 'awaiting' (sent, or
+ * accepted and not paid in full), 'received' (paid in full) or 'declined'.
+ * Returns { key, label, badge }.
+ */
+export function quoteState(x) {
+  const key = x.status === 'declined' ? 'declined'
+    : quotePaid(x) > 0 && quotePaid(x) >= round(x.total || 0) ? 'received'
+      : x.status === 'draft' ? 'draft'
+        : x.status === 'accepted' && round(x.total || 0) === 0 ? 'received'
+          : 'awaiting'
+  return { key, ...QUOTE_STATES[key] }
+}
+
+/**
+ * A quote's money in lessons, on `today`: how many of its lessons the
+ * payments cover (earliest first), how many of those are still to come, the
+ * prepaid balance remaining (paid, less the paid lessons already past) and
+ * what's still owed on it.
+ */
+export function quoteProgress(x, today) {
+  const on = (x.lessons || []).filter((l) => l.on).sort((a, b) => a.date.localeCompare(b.date))
+  const n = on.length || Number(x.lessonCount) || 0
+  const paid = quotePaid(x)
+  const perLesson = n ? (x.total || 0) / n : 0
+  const paidFor = perLesson > 0 ? Math.min(n, Math.floor(paid / perLesson + 1e-6)) : (x.status === 'accepted' ? n : 0)
+  const past = on.length ? on.slice(0, paidFor).filter((l) => l.date < today).length : 0
+  return {
+    paidFor,
+    left: paidFor - past,
+    balance: round(Math.max(0, paid - perLesson * past)),
+    owed: x.status === 'declined' ? 0 : round(Math.max(0, (x.total || 0) - paid))
+  }
+}
+
 export const DEFAULT_QUOTE_VALID_DAYS = 14
 
 export const DEFAULT_QUOTE_MESSAGE =

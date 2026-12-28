@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import Modal from './Modal'
 import { listenBookings, listenInvoices, listenQuotes } from '../lib/db'
 import { formatCurrency, monthLabel, amountOwed, billingPlanLabel, todayISO, formatDate } from '../lib/helpers'
-import { isPrepaid, prepaidBalance, paidLessonsAhead, lessonsLeftNote, weekdayName, QUOTE_STATUSES } from '../lib/quotes'
+import { isPrepaid, prepaidBalance, paidLessonsAhead, lessonsLeftNote, weekdayName, quoteState } from '../lib/quotes'
 
 const fullName = (s) => `${s.firstName} ${s.lastName}`.trim()
 
@@ -89,7 +89,7 @@ export default function StudentSummary({ student, onEdit, onClose }) {
             {latestInvoice
               ? <div>Invoice {latestInvoice.invoiceNumber || ''} · {monthLabel(latestInvoice.year, latestInvoice.month)} · {formatCurrency(latestInvoice.total)} · {latestInvoice.status === 'paid' ? 'paid' : `${formatCurrency(amountOwed(latestInvoice))} due`}</div>
               : <div className="muted">No invoices yet.</div>}
-            {latestQuote && <div>Quote {latestQuote.number} · {formatCurrency(latestQuote.total)} · {(QUOTE_STATUSES[latestQuote.status] || QUOTE_STATUSES.draft).label.toLowerCase()}</div>}
+            {latestQuote && <div>Quote {latestQuote.number} · {formatCurrency(latestQuote.total)} · {quoteState(latestQuote).label.toLowerCase()}</div>}
           </dd>
         </dl>
       )}

@@ -393,3 +393,22 @@ test('automatic monthly quotes: from the 20th, for next month, unless switched o
   assert.equal(autoQuoteMonth('2027-01-15', { quotes: { issueDay: 15 } }).key, '2027-02')
   assert.equal(autoQuoteMonth('2027-01-25', { quotes: { autoPrepare: false } }), null)
 })
+
+import { quoteState, quoteProgress } from './quotes.js'
+
+test('quote states and lessons paid for', () => {
+  const { quote: q0 } = febQuote(0) // February: 8 lessons, R1,600
+  const quote = { ...q0, lessons: quoteLessons({ from: q0.from, to: q0.to, slots: [{ day: 1, startTime: '15:00', endTime: '16:00', rate: 200 }, { day: 3, startTime: '15:00', endTime: '16:00', rate: 200 }] }) }
+  assert.equal(quoteState({ ...quote, status: 'draft', payments: [] }).label, 'Draft')
+  assert.equal(quoteState({ ...quote, status: 'sent', payments: [] }).label, 'Awaiting payment')
+  const half = { ...quote, status: 'accepted', payments: [{ date: '2027-01-25', amount: 800 }] }
+  assert.equal(quoteState(half).label, 'Awaiting payment')
+  assert.equal(quoteState({ ...quote, status: 'accepted', payments: [{ date: '2027-01-25', amount: 1600 }] }).label, 'Payment received')
+  assert.equal(quoteState({ ...quote, status: 'declined' }).label, 'Declined')
+  // Half paid: the first 4 lessons (1, 3, 8, 10 Feb) are paid for. On 9 Feb, three have happened.
+  assert.deepEqual(quoteProgress(half, '2027-01-28'), { paidFor: 4, left: 4, balance: 800, owed: 800 })
+  assert.deepEqual(quoteProgress(half, '2027-02-09'), { paidFor: 4, left: 1, balance: 200, owed: 800 })
+  const full = { ...quote, status: 'accepted', payments: [{ date: '2027-01-25', amount: 1600 }] }
+  assert.deepEqual(quoteProgress(full, '2027-02-23'), { paidFor: 8, left: 1, balance: 200, owed: 0 })
+  assert.deepEqual(quoteProgress(full, '2027-03-01'), { paidFor: 8, left: 0, balance: 0, owed: 0 })
+})

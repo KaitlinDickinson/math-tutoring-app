@@ -7,7 +7,7 @@
 // each, for the person using the site.
 
 // Bump this when the tour changes, so it's offered again once.
-export const TOUR_VERSION = '2027-prepare'
+export const TOUR_VERSION = '2027-states'
 
 export const TOUR_STEPS = [
   {
@@ -47,9 +47,9 @@ export const TOUR_STEPS = [
   },
   {
     path: '/admin/billing/quotes',
-    target: 'prepaid-students',
-    title: '6. Who needs a new quote',
-    body: 'Students show here at 2 lessons left, then 1.'
+    target: 'quotes-table',
+    title: '6. Lessons left',
+    body: 'Each quote shows the lessons paid for and the balance left, with a warning at 2 lessons left, then 1.'
   },
   {
     path: '/admin/billing/quotes',

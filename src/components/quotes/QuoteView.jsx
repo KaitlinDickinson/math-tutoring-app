@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import QuoteDocument from './QuoteDocument'
 import { updateQuote, deleteQuote } from '../../lib/db'
 import { formatCurrency, formatDate, whatsAppLink, whatsAppNumber, invoicePdfBlob, downloadBlob, nowStamp } from '../../lib/helpers'
-import { fillQuoteMessage, quoteFileName, QUOTE_STATUSES } from '../../lib/quotes'
+import { fillQuoteMessage, quoteFileName, quoteState } from '../../lib/quotes'
 
 const canShareFiles = (file) =>
   navigator.maxTouchPoints > 0 && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
@@ -59,7 +59,7 @@ export default function QuoteView({ quote, settings, onClose, onEdit, onAccept, 
   }
 
   const paid = (quote.payments || []).reduce((s, p) => s + (Number(p.amount) || 0), 0)
-  const status = QUOTE_STATUSES[quote.status] || QUOTE_STATUSES.draft
+  const status = quoteState(quote)
 
   return (
     <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>

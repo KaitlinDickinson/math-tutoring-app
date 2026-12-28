@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, NavLink, useNavigate, useLocati
 import { onAuthStateChanged, signOut } from 'firebase/auth'
 import { auth } from './firebase'
 import { ensureAdminAccess, listenRegistrations, listenQuotes } from './lib/db'
+import { quoteState } from './lib/quotes'
 import Kiosk from './pages/Kiosk'
 import AdminLogin from './pages/AdminLogin'
 import Students from './pages/Students'
@@ -45,12 +46,12 @@ function useNewRegistrationCount(enabled) {
   return count
 }
 
-// Quotes sent to parents that haven't been answered yet, for the menu badge.
+// Quotes awaiting payment (sent, or accepted and not paid in full), for the menu badge.
 function useOpenQuoteCount(enabled) {
   const [count, setCount] = useState(0)
   useEffect(() => {
     if (!enabled) return
-    return listenQuotes((list) => setCount(list.filter((q) => q.status === 'sent').length), () => setCount(0))
+    return listenQuotes((list) => setCount(list.filter((q) => quoteState(q).key === 'awaiting').length), () => setCount(0))
   }, [enabled])
   return count
 }
