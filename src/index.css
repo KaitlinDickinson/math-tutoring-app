@@ -699,8 +699,6 @@ table.ledger tr:hover td { background: #fafbf9; }
 .reopened-note { font-size: 12px; font-weight: 600; color: var(--red); margin-top: 2px; }
 .in-progress-tag { font-size: 12px; font-weight: 600; color: var(--accent); }
 .overdue { color: var(--red); font-weight: 600; }
-.status-note { font-size: 12px; color: var(--ink-faint); margin-top: 4px; }
-.status-note.overdue { color: var(--red); }
 
 /* Billing toolbars: search + button on the right, same height as the buttons */
 .toolbar-right { display: flex; gap: 10px; flex: 1; justify-content: flex-end; flex-wrap: wrap; }
@@ -709,44 +707,42 @@ table.ledger tr:hover td { background: #fafbf9; }
 .search-wrap.search-sm .search-icon { left: 12px; font-size: 13px; }
 .cal-toggle .tab-count { margin-left: 6px; }
 
-/* One white strip of figures above a table (Invoices) */
-.summary-strip {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px 0;
-  margin-bottom: 16px;
-  padding: 14px 22px;
-  background: var(--white);
-  border: 1px solid var(--paper-line);
-  border-radius: var(--radius);
+/* Invoices: one line per invoice, plain coloured status text */
+.invoice-tabs { align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.tab-bar-extra { margin-left: auto; display: flex; align-items: center; font-size: 14px; color: var(--ink-soft); padding: 6px 0; }
+.tab-total strong { font-family: var(--font-serif); font-size: 20px; font-weight: 600; color: var(--ink); margin-left: 4px; }
+.month-nav { display: inline-flex; align-items: center; gap: 6px; }
+.tab-bar .month-nav button {
+  margin: 0; padding: 4px 10px; border: 1px solid #cdd3de; border-radius: var(--radius);
+  background: var(--white); color: var(--ink); font-size: 14px; font-weight: 600;
 }
-.summary-strip.summary-owed { border-left: 4px solid var(--amber); }
-.summary-strip .cal-nav .cal-label { min-width: 150px; }
-.summary-gap { flex: 1; }
-.summary-figure { padding: 0 26px; }
-.summary-strip > :first-child { padding-left: 0; }
-.summary-figure + .summary-figure { border-left: 1px solid var(--paper-line); }
-.summary-label { font-size: 12px; font-weight: 600; color: var(--ink-faint); }
-.summary-value { font-family: var(--font-serif); font-size: 22px; line-height: 1.2; margin-top: 2px; }
-.summary-figure.main .summary-label { color: var(--ink-soft); }
-.summary-figure.main .summary-value { font-size: 30px; }
-.invoice-table .badge-prepaid { margin-top: 4px; }
+.tab-bar .month-nav button:hover { border-color: var(--accent); color: var(--accent); }
+.tab-bar .month-nav .month-today { border: none; background: none; color: var(--accent); font-size: 13px; margin-right: 6px; }
+.month-label { font-family: var(--font-serif); font-size: 18px; color: var(--ink); min-width: 140px; text-align: center; }
+table.invoice-ledger td { padding-top: 11px; padding-bottom: 11px; white-space: nowrap; }
+table.invoice-ledger td:nth-child(2) { white-space: normal; }
+table.invoice-ledger .num { text-align: right; font-variant-numeric: tabular-nums; }
+table.invoice-ledger th.num { text-align: right; }
+table.invoice-ledger td.inv-no { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.row-tag { margin-left: 8px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #3a5a9c; }
+.walkin-flag { color: var(--amber); font-weight: 600; }
+.status-text { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 600; }
+.status-text::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.status-paid { color: var(--accent); }
+.status-owed { color: var(--amber); }
+.status-late { color: var(--red); }
+.status-quiet { color: var(--ink-faint); font-weight: 500; }
+table.invoice-ledger .row-actions { width: 1%; }
+table.invoice-ledger tfoot td { border-top: 1px solid var(--paper-line); border-bottom: none; background: var(--paper); font-weight: 600; color: var(--ink-soft); }
+table.invoice-ledger tfoot .num { color: var(--ink); }
 /* A heading row inside a table, e.g. Paid in advance under Outstanding */
-.table-section td { background: var(--paper); border-top: 1px solid var(--paper-line); font-size: 13px; padding-top: 12px; padding-bottom: 12px; }
+.table-section td { background: var(--paper); border-top: 1px solid var(--paper-line); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); padding-top: 9px; padding-bottom: 9px; }
+.table-section .muted { text-transform: none; letter-spacing: 0; font-weight: 500; }
 @media (max-width: 600px) {
   .toolbar-right { flex-basis: 100%; }
   .toolbar-right .search-wrap { max-width: none; }
-  .summary-strip { padding: 14px 16px; }
-  .summary-strip .cal-nav { width: 100%; }
-  .summary-strip .cal-nav .cal-label { min-width: 0; flex: 1; }
-  .summary-strip .cal-nav .btn { white-space: nowrap; }
-  .summary-gap { flex-basis: 100%; }
-  .summary-figure { flex: 1 1 0; min-width: 0; padding: 0 12px; }
-  .summary-strip .cal-nav + .summary-gap + .summary-figure { padding-left: 0; border-left: none; }
-  .summary-value { font-size: 18px; }
-  .summary-figure.main .summary-value { font-size: 24px; }
-  .invoice-table { min-width: 920px; }
+  .tab-bar-extra { margin-left: 0; width: 100%; }
+  table.invoice-ledger { min-width: 1000px; }
 }
 .invoice-row-empty td { color: var(--ink-faint); }
 .btn-icon { padding: 6px 8px; color: var(--ink-soft); }

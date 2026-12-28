@@ -261,13 +261,15 @@ export default function Invoices() {
 
   const monthTotals = useMemo(() => {
     let billed = 0
-    let paid = 0
+    let prepaid = 0
+    let unpaid = 0
     monthRows.forEach(({ invoice }) => {
       if (!invoice) return
       billed += invoice.total
-      paid += Math.min(totalPaid(invoice), invoice.total)
+      prepaid += autoPrepayment(invoice)
+      unpaid += amountOwed(invoice)
     })
-    return { billed, paid, unpaid: billed - paid }
+    return { billed, prepaid, unpaid }
   }, [monthRows])
 
   const shiftMonth = (delta) => setCursor(({ year, month }) => {
@@ -352,25 +354,17 @@ export default function Invoices() {
   const studentOf = (inv) => studentById.get(inv.studentId)
   const balanceOf = (inv) => (isPrepaid(studentOf(inv)) ? prepaidBalance([...invoiceByKey.values()], quotes, inv.studentId) : null)
 
+  const isThisMonth = cursor.year === today.getFullYear() && cursor.month === today.getMonth()
+  const openEditor = (studentId, year, month) => { setViewing(null); setEditing({ studentId, year, month }) }
+  const dueDay = settings.billing?.dueDay
+  const row = (inv, showMonth) => (
+    <InvoiceRow key={inv.id} invoice={inv} showMonth={showMonth} dueDay={dueDay} onOpen={() => setViewing(inv)} onMarkPaid={() => setMarkingPaid(inv)} />
+  )
+
   return (
     <>
-      {header}
-
-      {numberingError && (
-        <p style={{ color: 'var(--red)', marginBottom: 12 }}>
-          Invoice numbers couldn't be added: {numberingError}
-        </p>
-      )}
-
-      <div className="cal-toolbar">
-        <div className="cal-toggle" role="tablist" aria-label="Which invoices">
-          {TABS.map((t) => (
-            <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={tab === t.key ? 'active' : ''} onClick={() => setTab(t.key)}>
-              {t.label}
-              {t.key === 'outstanding' && allOutstanding.length > 0 && <span className="tab-count">{allOutstanding.length}</span>}
-            </button>
-          ))}
-        </div>
+      <div className="content-header" style={{ marginBottom: 14 }}>
+        <h1>Invoices</h1>
         <div className="toolbar-right">
           <div className="search-wrap search-sm">
             <span className="search-icon">🔍</span>
@@ -382,121 +376,106 @@ export default function Invoices() {
         </div>
       </div>
 
-      {tab === 'outstanding' ? (
-        <>
-          <div className={`summary-strip ${outstanding.total > 0 ? 'summary-owed' : ''}`}>
-            <Figure main label={q ? `Outstanding for "${query.trim()}"` : 'Total outstanding'} value={outstanding.total} />
-            {outstanding.past > 0 && <Figure label="From past months" value={outstanding.past} />}
-            {outstanding.inProgress > 0 && <Figure label={`${monthLabel(today.getFullYear(), today.getMonth())} so far`} value={outstanding.inProgress} />}
-            {outstanding.ahead > 0 && <Figure label="Billed ahead (prepaid)" value={outstanding.ahead} />}
-          </div>
+      {numberingError && (
+        <p style={{ color: 'var(--red)', marginBottom: 12 }}>
+          Invoice numbers couldn't be added: {numberingError}
+        </p>
+      )}
 
-          <div className="panel" data-tour="invoices-table">
-            <div className="table-scroll">
-              <table className="ledger invoice-table">
-                <thead>
-                  <tr><th>Invoice no.</th><th>Student</th><th>Month</th><th>Lessons</th><th>Amount</th><th>Status</th><th /></tr>
-                </thead>
-                <tbody>
-                  {outstanding.list.map((inv) => (
-                    <InvoiceRow
-                      key={inv.id}
-                      invoice={inv}
-                      showMonth
-                      dueDay={settings.billing?.dueDay}
-                      onOpen={() => setViewing(inv)}
-                      onMarkPaid={() => setMarkingPaid(inv)}
-                      onEdit={() => setEditing({ studentId: inv.studentId, year: inv.year, month: inv.month })}
-                    />
-                  ))}
-                  {outstanding.list.length === 0 && (
-                    <tr><td colSpan={7}><div className="empty-state">
-                      {q ? `No outstanding invoices for "${query.trim()}".` : 'Nobody owes anything right now.'}
-                    </div></td></tr>
-                  )}
-                  {paidAhead.length > 0 && (
-                    <tr className="table-section">
-                      <td colSpan={7}>
-                        <strong>Paid in advance</strong>
-                        <span className="muted"> · next month's prepaid invoices, already paid from the parent's quote</span>
+      <div className="tab-bar invoice-tabs">
+        <div role="tablist" aria-label="Which invoices" style={{ display: 'flex', gap: 4 }}>
+          {TABS.map((t) => (
+            <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={tab === t.key ? 'active' : ''} onClick={() => setTab(t.key)}>
+              {t.label}
+              {t.key === 'outstanding' && allOutstanding.length > 0 && <span className="tab-count">{allOutstanding.length}</span>}
+            </button>
+          ))}
+        </div>
+        <div className="tab-bar-extra">
+          {tab === 'outstanding' ? (
+            <span className="tab-total">
+              {q ? `Owed by "${query.trim()}"` : 'Total owed'} <strong>{formatCurrency(outstanding.total)}</strong>
+              {outstanding.ahead > 0 && <span className="muted"> · incl. {formatCurrency(outstanding.ahead)} billed ahead</span>}
+            </span>
+          ) : (
+            <span className="month-nav">
+              {!isThisMonth && <button type="button" className="month-today" onClick={() => setCursor({ year: today.getFullYear(), month: today.getMonth() })}>This month</button>}
+              <button type="button" onClick={() => shiftMonth(-1)} aria-label="Previous month">←</button>
+              <span className="month-label">{monthLabel(cursor.year, cursor.month)}</span>
+              <button type="button" onClick={() => shiftMonth(1)} aria-label="Next month">→</button>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {tab === 'outstanding' ? (
+        <div className="panel" data-tour="invoices-table">
+          <div className="table-scroll">
+            <table className="ledger invoice-ledger">
+              <thead>
+                <tr><th>No.</th><th>Student</th><th>Month</th><th>Lessons</th><th className="num">Amount owed</th><th className="num">Prepaid</th><th className="num">Outstanding</th><th>Status</th><th /></tr>
+              </thead>
+              <tbody>
+                {outstanding.list.map((inv) => row(inv, true))}
+                {outstanding.list.length === 0 && (
+                  <tr><td colSpan={9}><div className="empty-state">
+                    {q ? `No outstanding invoices for "${query.trim()}".` : 'Nobody owes anything right now.'}
+                  </div></td></tr>
+                )}
+                {paidAhead.length > 0 && (
+                  <tr className="table-section"><td colSpan={9}>Paid in advance <span className="muted">· next month, paid from the parent's quote</span></td></tr>
+                )}
+                {paidAhead.map((inv) => row(inv, true))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <div className="panel" data-tour="invoices-table">
+          <div className="table-scroll">
+            <table className="ledger invoice-ledger">
+              <thead>
+                <tr><th>No.</th><th>Student</th><th>Lessons</th><th className="num">Amount owed</th><th className="num">Prepaid</th><th className="num">Outstanding</th><th>Status</th><th /></tr>
+              </thead>
+              <tbody>
+                {monthRows.map(({ student, invoice, preview }) => (
+                  invoice ? row(invoice, false) : (
+                    <tr key={student.id} className="invoice-row invoice-row-empty" onClick={() => openEditor(student.id, cursor.year, cursor.month)}>
+                      <td className="inv-no">—</td>
+                      <td>{preview.studentName}</td>
+                      <td><Lessons inv={preview} /></td>
+                      <td className="num">—</td>
+                      <td className="num">—</td>
+                      <td className="num">—</td>
+                      <td>Nothing to bill</td>
+                      <td className="row-actions">
+                        <button type="button" className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); openEditor(student.id, cursor.year, cursor.month) }}>Edit</button>
                       </td>
                     </tr>
-                  )}
-                  {paidAhead.map((inv) => (
-                    <InvoiceRow
-                      key={inv.id}
-                      invoice={inv}
-                      showMonth
-                      dueDay={settings.billing?.dueDay}
-                      onOpen={() => setViewing(inv)}
-                      onMarkPaid={() => setMarkingPaid(inv)}
-                      onEdit={() => setEditing({ studentId: inv.studentId, year: inv.year, month: inv.month })}
-                    />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="summary-strip">
-            <div className="cal-nav">
-              <button onClick={() => shiftMonth(-1)} aria-label="Previous month">←</button>
-              <span className="cal-label">{monthLabel(cursor.year, cursor.month)}</span>
-              <button onClick={() => shiftMonth(1)} aria-label="Next month">→</button>
-              {!(cursor.year === today.getFullYear() && cursor.month === today.getMonth()) && (
-                <button className="btn btn-outline btn-sm" onClick={() => setCursor({ year: today.getFullYear(), month: today.getMonth() })}>This month</button>
+                  )
+                ))}
+                {monthRows.length === 0 && (
+                  <tr><td colSpan={8}><div className="empty-state">
+                    {q
+                      ? `No invoices for "${query.trim()}" in ${monthLabel(cursor.year, cursor.month)}.`
+                      : `No lessons in ${monthLabel(cursor.year, cursor.month)}.`}
+                  </div></td></tr>
+                )}
+              </tbody>
+              {monthTotals.billed > 0 && (
+                <tfoot>
+                  <tr>
+                    <td colSpan={3}>Total for {monthLabel(cursor.year, cursor.month)}</td>
+                    <td className="num">{formatCurrency(monthTotals.billed)}</td>
+                    <td className="num">{formatCurrency(monthTotals.prepaid)}</td>
+                    <td className={monthTotals.unpaid > 0 ? 'num status-owed' : 'num'}>{formatCurrency(monthTotals.unpaid)}</td>
+                    <td colSpan={2} />
+                  </tr>
+                </tfoot>
               )}
-            </div>
-            <span className="summary-gap" />
-            <Figure label="Billed" value={monthTotals.billed} />
-            <Figure label="Paid" value={monthTotals.paid} />
-            <Figure label="Still owed" value={monthTotals.unpaid} />
+            </table>
           </div>
-
-          <div className="panel" data-tour="invoices-table">
-            <div className="table-scroll">
-              <table className="ledger invoice-table">
-                <thead>
-                  <tr><th>Invoice no.</th><th>Student</th><th>Lessons</th><th>Amount</th><th>Status</th><th /></tr>
-                </thead>
-                <tbody>
-                  {monthRows.map(({ student, invoice, preview }) => (
-                    invoice ? (
-                      <InvoiceRow
-                        key={student.id}
-                        invoice={invoice}
-                        dueDay={settings.billing?.dueDay}
-                        onOpen={() => setViewing(invoice)}
-                        onMarkPaid={() => setMarkingPaid(invoice)}
-                        onEdit={() => setEditing({ studentId: student.id, year: cursor.year, month: cursor.month })}
-                      />
-                    ) : (
-                      <tr key={student.id} className="invoice-row-empty">
-                        <td className="muted">—</td>
-                        <td><strong>{preview.studentName}</strong></td>
-                        <td><SessionSummary inv={preview} /></td>
-                        <td className="muted">—</td>
-                        <td><span className="muted">Nothing to bill</span></td>
-                        <td className="row-actions">
-                          <EditButton onClick={() => setEditing({ studentId: student.id, year: cursor.year, month: cursor.month })} />
-                        </td>
-                      </tr>
-                    )
-                  ))}
-                  {monthRows.length === 0 && (
-                    <tr><td colSpan={6}><div className="empty-state">
-                      {q
-                        ? `No invoices for "${query.trim()}" in ${monthLabel(cursor.year, cursor.month)}.`
-                        : `No lessons in ${monthLabel(cursor.year, cursor.month)}.`}
-                    </div></td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
+        </div>
       )}
 
       {liveViewing && (
@@ -508,6 +487,7 @@ export default function Invoices() {
           usedNumbers={usedNumbers}
           onClose={() => setViewing(null)}
           onMarkPaid={setMarkingPaid}
+          onEdit={() => openEditor(liveViewing.studentId, liveViewing.year, liveViewing.month)}
         />
       )}
       {markingPaid && (
@@ -536,96 +516,67 @@ export default function Invoices() {
   )
 }
 
-// One figure in the summary strip above a table.
-function Figure({ label, value, main }) {
+// What the invoice bills, on one line: lessons attended and/or booked lessons
+// billed up front. The rest (missed, not billed yet) shows on hover.
+function Lessons({ inv }) {
+  const attended = inv.sessionCount || 0
+  const booked = inv.bookedCount || 0
+  const text = booked && !attended ? `${booked} booked` : booked ? `${attended} attended + ${booked} booked` : `${attended} attended`
+  const more = [
+    booked > 0 && 'booked lessons are billed up front',
+    !booked && inv.upcomingCount > 0 && `${inv.upcomingCount} booked, not billed yet`,
+    inv.missedCount > 0 && `${inv.missedCount} missed, not billed`
+  ].filter(Boolean).join('; ')
   return (
-    <div className={`summary-figure ${main ? 'main' : ''}`}>
-      <div className="summary-label">{label}</div>
-      <div className="summary-value">{formatCurrency(value)}</div>
-    </div>
+    <span title={more || undefined}>
+      {text}
+      {inv.uncheckedWalkIns > 0 && <span className="walkin-flag" title="Check the walk-in length on the calendar"> · check walk-in{inv.uncheckedWalkIns > 1 ? 's' : ''}</span>}
+    </span>
   )
 }
 
-// What the invoice bills: lessons attended, or (billed ahead) lessons booked.
-function SessionSummary({ inv }) {
-  const ahead = inv.bookedCount > 0 && !inv.sessionCount
-  return (
-    <>
-      {ahead ? `${inv.bookedCount} booked` : `${inv.sessionCount} attended`}
-      {ahead && <div className="muted">Billed up front</div>}
-      {!ahead && inv.bookedCount > 0 && <div className="muted">+ {inv.bookedCount} booked, billed up front</div>}
-      {!inv.bookedCount && inv.upcomingCount > 0 && <div className="muted">{inv.upcomingCount} booked, not billed yet</div>}
-      {inv.missedCount > 0 && <div className="muted">{inv.missedCount} missed, not billed</div>}
-      {inv.uncheckedWalkIns > 0 && (
-        <div className="walkin-note">
-          {inv.uncheckedWalkIns} walk-in{inv.uncheckedWalkIns > 1 ? 's' : ''}: check length on the calendar
-        </div>
-      )}
-    </>
-  )
-}
-
-// A whole row opens the invoice; Mark paid works straight from the row.
-function EditButton({ onClick }) {
-  return (
-    <button type="button" className="btn btn-outline btn-sm btn-icon" onClick={onClick} aria-label="Edit invoice" title="Edit invoice">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M12 20h9" />
-        <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-      </svg>
-    </button>
-  )
-}
-
-// The line under the status badge: how long it's been waiting, when a
-// billed-ahead invoice is due, or that a prepayment paid it.
-function statusNote(invoice, paid, dueDay) {
+// One short status, coloured by what needs doing.
+function invoiceStatus(invoice, dueDay) {
   const now = new Date()
-  if (paid) return autoPrepayment(invoice) > 0 ? { text: 'From prepayment' } : null
-  if (invoice.year === now.getFullYear() && invoice.month === now.getMonth()) return { text: 'Month in progress' }
+  const paidSoFar = totalPaid(invoice)
+  if (invoice.status === 'paid') return { text: autoPrepayment(invoice) > 0 ? 'Paid from prepayment' : 'Paid', tone: 'paid' }
+  if (invoice.reopened?.added > 0) return { text: `Reopened · ${invoice.reopened.added} added after payment`, tone: 'late' }
+  if (paidSoFar > 0) return { text: 'Part paid', tone: 'owed' }
+  if (invoice.year === now.getFullYear() && invoice.month === now.getMonth()) return { text: 'Month in progress', tone: 'quiet' }
   if (invoice.year > now.getFullYear() || (invoice.year === now.getFullYear() && invoice.month > now.getMonth())) {
-    return { text: `Billed ahead · due ${formatDate(invoiceDue(invoice, dueDay), 'd MMM')}` }
+    return { text: `Due ${formatDate(invoiceDue(invoice, dueDay), 'd MMM')}`, tone: 'quiet' }
   }
   const days = differenceInCalendarDays(now, new Date(invoice.year, invoice.month + 1, 0))
-  return { text: `Waiting ${days} ${days === 1 ? 'day' : 'days'}`, late: days > 30 }
+  return { text: `Unpaid · ${days} ${days === 1 ? 'day' : 'days'}`, tone: days > 30 ? 'late' : 'owed' }
 }
 
-function InvoiceRow({ invoice, showMonth, dueDay, onOpen, onMarkPaid, onEdit }) {
+// One line per invoice. The whole row opens it (Edit and Payments are in
+// there); unpaid ones also get Mark paid right on the row.
+function InvoiceRow({ invoice, showMonth, dueDay, onOpen, onMarkPaid }) {
   const paid = invoice.status === 'paid'
-  const paidSoFar = totalPaid(invoice)
-  const partPaid = !paid && paidSoFar > 0
-  const note = statusNote(invoice, paid, dueDay)
+  const status = invoiceStatus(invoice, dueDay)
+  const prepaid = autoPrepayment(invoice)
+  const owed = amountOwed(invoice)
   const stop = (fn) => (e) => { e.stopPropagation(); fn() }
   return (
     <tr className="invoice-row" onClick={onOpen}>
-      <td>{invoice.invoiceNumber || <span className="muted">—</span>}</td>
+      <td className="inv-no">{invoice.invoiceNumber || '—'}</td>
       <td>
         <button type="button" className="row-link" onClick={stop(onOpen)}>{invoice.studentName}</button>
-        {invoice.prepaid && <div><span className="badge badge-prepaid">Prepaid</span></div>}
+        {invoice.prepaid && <span className="row-tag">Prepaid</span>}
       </td>
       {showMonth && <td>{monthLabel(invoice.year, invoice.month)}</td>}
-      <td><SessionSummary inv={invoice} /></td>
-      <td>
-        <strong>{formatCurrency(invoice.total)}</strong>
-        {partPaid && <div className="muted">{formatCurrency(paidSoFar)} paid, {formatCurrency(amountOwed(invoice))} owed</div>}
-        {!paid && invoice.reopened?.added > 0 && (
-          <div className="reopened-note">
-            Reopened: {invoice.reopened.added} lesson{invoice.reopened.added === 1 ? '' : 's'} added after payment
-          </div>
-        )}
-      </td>
-      <td>
-        {paid
-          ? <span className="badge badge-paid"><span className="badge-dot" />Paid</span>
-          : <span className="badge badge-unpaid"><span className="badge-dot" />{partPaid ? 'Part paid' : 'Unpaid'}</span>}
-        {note && <div className={note.late ? 'status-note overdue' : 'status-note'}>{note.text}</div>}
-      </td>
+      <td><Lessons inv={invoice} /></td>
+      <td className="num">{formatCurrency(invoice.total)}</td>
+      <td className="num">{prepaid > 0 ? formatCurrency(prepaid) : <span className="muted">—</span>}</td>
+      <td className="num">{owed > 0 ? <strong>{formatCurrency(owed)}</strong> : <span className="muted">—</span>}</td>
+      <td><span className={`status-text status-${status.tone}`}>{status.text}</span></td>
       <td className="row-actions">
-        {!paid && <EditButton onClick={stop(onEdit)} />}
-        {paid
-          ? <button type="button" className="btn btn-outline btn-sm" onClick={stop(onMarkPaid)}>Payments</button>
-          : <button type="button" className="btn btn-accent btn-sm" onClick={stop(onMarkPaid)}>{partPaid ? 'Add payment' : 'Mark paid'}</button>}
-        <button type="button" className="btn btn-outline btn-sm" onClick={stop(onOpen)}>Open</button>
+        {!paid && (
+          <button type="button" className="btn btn-accent btn-sm" onClick={stop(onMarkPaid)}>
+            {totalPaid(invoice) > 0 ? 'Add payment' : 'Mark paid'}
+          </button>
+        )}
       </td>
     </tr>
   )

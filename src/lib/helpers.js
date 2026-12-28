@@ -1,5 +1,5 @@
 import { format, parseISO, addDays, isSameMonth, isSameYear } from 'date-fns'
-import { planLines, planSpec, specFromLines, isPrepaid, prepayments, PREPAY_REFERENCE } from './quotes.js'
+import { planLines, planSpec, specFromLines, isPrepaid, prepayments, autoPrepayment, PREPAY_REFERENCE } from './quotes.js'
 
 export const CURRENCY = 'R' // South African Rand — change to '$', '£' etc. if needed
 
@@ -799,6 +799,7 @@ export function exportInvoicesCSV(invoices) {
     Total: inv.total.toFixed(2),
     Status: inv.status,
     AmountPaid: totalPaid(inv).toFixed(2),
+    Prepaid: autoPrepayment(inv).toFixed(2),
     Owed: amountOwed(inv).toFixed(2),
     PaidDate: inv.paidDate || '',
     PaymentMethod: inv.paidMethod || ''

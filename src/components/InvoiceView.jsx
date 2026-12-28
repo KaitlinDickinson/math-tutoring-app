@@ -12,7 +12,7 @@ import { bursaryShare, studentBursary } from '../lib/quotes'
 const canShareFiles = (file) =>
   navigator.maxTouchPoints > 0 && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
 
-export default function InvoiceView({ invoice, student, prepaidBalance = null, settings, usedNumbers, onClose, onMarkPaid }) {
+export default function InvoiceView({ invoice, student, prepaidBalance = null, settings, usedNumbers, onClose, onMarkPaid, onEdit }) {
   const docRef = useRef(null)
   const [copy, setCopy] = useState('parent')
   const hasSponsor = bursaryShare(invoice.planLines) > 0
@@ -104,6 +104,7 @@ export default function InvoiceView({ invoice, student, prepaidBalance = null, s
           </button>
           <button className="btn btn-outline" onClick={() => downloadBlob(pdf, filename)} disabled={!pdf}>Download PDF</button>
           <button className="btn btn-outline" onClick={() => window.print()}>Print</button>
+          {onEdit && invoice.status !== 'paid' && <button className="btn btn-outline" onClick={onEdit}>Edit lessons</button>}
         </div>
       </div>
     </div>
