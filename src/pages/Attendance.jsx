@@ -12,6 +12,7 @@ import AttendanceDocument from '../components/AttendanceDocument'
 import AttendanceDownloadModal from '../components/AttendanceDownloadModal'
 import BlankSheetPicker from '../components/BlankSheetPicker'
 import useOnlineAttendance from '../lib/useOnlineAttendance'
+import { pdfErrorMessage } from '../lib/appUpdate'
 
 const now = new Date()
 const fullName = (st) => `${st.firstName} ${st.lastName}`
@@ -101,7 +102,7 @@ export default function Attendance() {
     if (!makingPdf || !docRef.current) return
     elementPdfBlob(docRef.current, 'portrait')
       .then((blob) => downloadBlob(blob, blankSheetFileName()))
-      .catch(() => setPdfError("The PDF couldn't be created. Please try again."))
+      .catch(() => setPdfError(pdfErrorMessage()))
       .finally(() => setMakingPdf(false))
   }, [makingPdf])
 

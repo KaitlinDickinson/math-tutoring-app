@@ -736,6 +736,7 @@ table.invoice-ledger td:nth-child(2) { white-space: normal; }
 table.invoice-ledger .num { text-align: right; font-variant-numeric: tabular-nums; }
 table.invoice-ledger th.num { text-align: right; }
 table.invoice-ledger td.inv-no { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.update-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: -8px 0 18px; padding: 10px 14px; border-radius: var(--radius); background: var(--amber-soft); color: var(--ink); font-size: 14px; }
 .booking-none { color: var(--red); font-weight: 600; font-size: 13px; }
 .table-hint { margin: 8px 2px 0; font-size: 12px; color: var(--ink-faint); }
 .table-hint .btn-link { font-size: 12px; margin-left: 6px; }

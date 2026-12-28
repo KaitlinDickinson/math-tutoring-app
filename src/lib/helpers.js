@@ -1,4 +1,5 @@
 import { format, parseISO, addDays, isSameMonth, isSameYear } from 'date-fns'
+import { loadPdfMaker } from './appUpdate.js'
 import { planLines, planSpec, specFromLines, isPrepaid, prepayments, autoPrepayment, PREPAY_REFERENCE } from './quotes.js'
 
 export const CURRENCY = 'R' // South African Rand — change to '$', '£' etc. if needed
@@ -714,7 +715,7 @@ export function pdfPageSizePx(orientation = 'portrait') {
 
 /** Renders an invoice element to a PDF Blob. The library is loaded on first use. */
 export async function elementPdfBlob(element, orientation = 'portrait') {
-  const { default: html2pdf } = await import('html2pdf.js')
+  const html2pdf = await loadPdfMaker()
   return html2pdf()
     .set({
       margin: PDF_MARGIN_MM,

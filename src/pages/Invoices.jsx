@@ -19,6 +19,7 @@ import InvoiceEditor from '../components/InvoiceEditor'
 import StatementModal from '../components/StatementModal'
 import useOnlineAttendance from '../lib/useOnlineAttendance'
 import useColumnOrder from '../lib/useColumnOrder'
+import { loadPdfMaker } from '../lib/appUpdate'
 
 const TABS = [
   { key: 'outstanding', label: 'Outstanding' },
@@ -83,7 +84,7 @@ export default function Invoices() {
     const u5 = listenSettings((s) => { setSettings(s); setSettingsReady(true) })
     const u6 = listenQuotes(setQuotes)
     // Fetch the PDF library early so opening an invoice doesn't wait for it.
-    import('html2pdf.js').catch(() => {})
+    loadPdfMaker().catch(() => {})
     return () => { u1(); u2(); u3(); u4(); u5(); u6() }
   }, [])
 

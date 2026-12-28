@@ -6,6 +6,7 @@ import {
   buildStatement, buildMonthlyInvoice, periodLabel, elementPdfBlob, downloadBlob, pdfPageSizePx, formatDate, todayISO, upfrontFrom
 } from '../lib/helpers'
 import { isPrepaid } from '../lib/quotes'
+import { pdfErrorMessage } from '../lib/appUpdate'
 
 const fullName = (s) => `${s.firstName} ${s.lastName}`
 const pad = (n) => String(n).padStart(2, '0')
@@ -112,7 +113,7 @@ export default function StatementModal({ students, invoices, quotes = [], sessio
     setError('')
     elementPdfBlob(docRef.current, 'portrait')
       .then((blob) => downloadBlob(blob, `Statement - ${fullName(student)} - ${period}.pdf`))
-      .catch(() => setError("The PDF couldn't be created. Please try again."))
+      .catch(() => setError(pdfErrorMessage()))
       .finally(() => setMaking(false))
   }
 

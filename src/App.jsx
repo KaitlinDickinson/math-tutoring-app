@@ -4,6 +4,7 @@ import { onAuthStateChanged, signOut } from 'firebase/auth'
 import { auth } from './firebase'
 import { ensureAdminAccess, listenRegistrations, listenQuotes } from './lib/db'
 import { quoteState } from './lib/quotes'
+import { loadPdfMaker, isOutdated, OUTDATED_EVENT } from './lib/appUpdate'
 import Kiosk from './pages/Kiosk'
 import AdminLogin from './pages/AdminLogin'
 import Students from './pages/Students'
@@ -66,6 +67,16 @@ function AdminLayout({ children }) {
   const [invite, setInvite] = useState(() => !tourSeen())
   const newRegistrations = useNewRegistrationCount(!!user && access === true)
   const openQuotes = useOpenQuoteCount(!!user && access === true)
+  // Load the PDF maker straight after login, so a tab that's already open
+  // can still make PDFs after a new version is deployed.
+  useEffect(() => { if (user && access === true) loadPdfMaker().catch(() => {}) }, [user, access])
+  // A newer version was deployed since this tab opened: offer a refresh.
+  const [outdated, setOutdated] = useState(isOutdated)
+  useEffect(() => {
+    const on = () => setOutdated(true)
+    window.addEventListener(OUTDATED_EVENT, on)
+    return () => window.removeEventListener(OUTDATED_EVENT, on)
+  }, [])
 
   if (user === undefined) return <div className="empty-state">Loading…</div>
   if (!user) return <Navigate to="/admin/login" replace />
@@ -133,7 +144,15 @@ function AdminLayout({ children }) {
           <a href="#" onClick={(e) => { e.preventDefault(); setNavOpen(false); setInvite(false); setTouring(true) }}>Take a tour</a>
           <a href="#" onClick={handleLogout}>Log out</a>
         </div>
-        <main className="main-content">{children}</main>
+        <main className="main-content">
+          {outdated && (
+            <div className="update-bar" role="status">
+              <span><strong>The Ledger has been updated.</strong> Refresh the page to keep everything working (PDFs included).</span>
+              <button type="button" className="btn btn-accent btn-sm" onClick={() => window.location.reload()}>Refresh</button>
+            </div>
+          )}
+          {children}
+        </main>
       </div>
       {touring && <Tour onClose={() => setTouring(false)} />}
       {invite && !touring && (

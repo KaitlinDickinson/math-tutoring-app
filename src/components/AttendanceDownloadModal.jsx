@@ -5,6 +5,7 @@ import AttendanceDocument from './AttendanceDocument'
 import {
   formatDate, formatTime, exportAttendanceCSV, elementPdfBlob, pdfPageSizePx, downloadBlob
 } from '../lib/helpers'
+import { pdfErrorMessage } from '../lib/appUpdate'
 
 const ALL = 'all'
 const fullName = (st) => `${st.firstName} ${st.lastName}`
@@ -81,7 +82,7 @@ export default function AttendanceDownloadModal({ sessions, students, bookings, 
     if (!making || !docRef.current) return
     elementPdfBlob(docRef.current, student ? 'portrait' : 'landscape')
       .then((blob) => downloadBlob(blob, `Attendance - ${who} - ${period}.pdf`))
-      .catch(() => setError("The PDF couldn't be created. Please try again."))
+      .catch(() => setError(pdfErrorMessage()))
       .finally(() => setMaking(false))
   }, [making])
 

@@ -5,6 +5,7 @@ import {
   fillWhatsAppMessage, whatsAppLink, whatsAppNumber, invoiceFileName, invoicePdfBlob, downloadBlob, todayISO, upfrontFrom
 } from '../lib/helpers'
 import { bursaryShare, studentBursary } from '../lib/quotes'
+import { pdfErrorMessage } from '../lib/appUpdate'
 
 // Phones and tablets can attach the PDF straight into WhatsApp via the share
 // sheet. Computers can't pass a file to WhatsApp, so there we download the
@@ -91,7 +92,7 @@ export default function InvoiceView({ invoice, student, prepaidBalance = null, s
         {(shareNote || pdfError) && (
           <div className="no-print" style={{ padding: '0 20px' }}>
             <div className={`settings-message ${pdfError ? 'error' : 'ok'}`} style={{ margin: '0 0 12px' }}>
-              {pdfError ? "The PDF couldn't be created. Use Print / Save as PDF instead." : shareNote}
+              {pdfError ? pdfErrorMessage("The PDF couldn't be created. Use Print / Save as PDF instead.") : shareNote}
             </div>
           </div>
         )}

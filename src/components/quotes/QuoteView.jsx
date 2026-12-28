@@ -3,6 +3,7 @@ import QuoteDocument from './QuoteDocument'
 import { updateQuote, deleteQuote } from '../../lib/db'
 import { formatCurrency, formatDate, whatsAppLink, whatsAppNumber, invoicePdfBlob, downloadBlob, nowStamp } from '../../lib/helpers'
 import { fillQuoteMessage, quoteFileName, quoteState } from '../../lib/quotes'
+import { pdfErrorMessage } from '../../lib/appUpdate'
 
 const canShareFiles = (file) =>
   navigator.maxTouchPoints > 0 && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
@@ -25,7 +26,7 @@ export default function QuoteView({ quote, settings, onClose, onEdit, onAccept, 
     setPdfError(false)
     invoicePdfBlob(docRef.current)
       .then((blob) => { if (!cancelled) setPdf(blob) })
-      .catch(() => { if (!cancelled) setPdfError(true) })
+      .catch((err) => { console.error('The quote PDF could not be created:', err); if (!cancelled) setPdfError(true) })
     return () => { cancelled = true }
   }, [contentKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -87,7 +88,7 @@ export default function QuoteView({ quote, settings, onClose, onEdit, onAccept, 
         {(note || pdfError) && (
           <div className="no-print" style={{ padding: '0 20px' }}>
             <div className={`settings-message ${pdfError ? 'error' : 'ok'}`} style={{ margin: '0 0 12px' }}>
-              {pdfError ? "The PDF couldn't be created. Use Print instead." : note}
+              {pdfError ? pdfErrorMessage("The PDF couldn't be created. Use Print instead.") : note}
             </div>
           </div>
         )}
