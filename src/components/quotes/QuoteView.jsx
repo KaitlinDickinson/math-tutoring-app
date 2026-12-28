@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import QuoteDocument from './QuoteDocument'
 import { updateQuote, deleteQuote } from '../../lib/db'
 import { formatCurrency, formatDate, whatsAppLink, whatsAppNumber, invoicePdfBlob, downloadBlob, nowStamp } from '../../lib/helpers'
-import { fillQuoteMessage, quoteFileName, quoteState } from '../../lib/quotes'
+import { fillQuoteMessage, quoteFileName, quoteState, draftWithCalendar, followsCalendar } from '../../lib/quotes'
 import { pdfErrorMessage } from '../../lib/appUpdate'
 
 const canShareFiles = (file) =>
@@ -10,7 +10,7 @@ const canShareFiles = (file) =>
 
 // One quote: preview, send on WhatsApp (marks it Sent), download, and the
 // next steps: accept (books the calendar), record a payment, or decline.
-export default function QuoteView({ quote, settings, onClose, onEdit, onAccept, onPayments }) {
+export default function QuoteView({ quote, settings, students = [], bookings = [], onClose, onEdit, onAccept, onPayments }) {
   const docRef = useRef(null)
   const [copy, setCopy] = useState('parent')
   const [pdf, setPdf] = useState(null)
@@ -62,6 +62,24 @@ export default function QuoteView({ quote, settings, onClose, onEdit, onAccept, 
   const paid = (quote.payments || []).reduce((s, p) => s + (Number(p.amount) || 0), 0)
   const status = quoteState(quote)
 
+  // A draft edited or made by hand doesn't follow the calendar by itself:
+  // offer to add the calendar lessons for its month that it doesn't have.
+  const student = students.find((s) => s.id === quote.studentId)
+  const fromCal = !followsCalendar(quote) ? draftWithCalendar(quote, student, bookings, settings) : null
+  const [adding, setAdding] = useState(false)
+  const addFromCalendar = async () => {
+    if (!fromCal) return
+    const { added, removed, calendarBase, ...fields } = fromCal // eslint-disable-line no-unused-vars
+    setAdding(true)
+    try {
+      await updateQuote(quote.id, { ...fields, calendarSyncedAt: nowStamp() })
+      setNote(`${added} lesson${added === 1 ? '' : 's'} from the calendar added.`)
+    } catch (err) {
+      setNote(`The lessons couldn't be added (${err.code || err.message}). Please try again.`)
+    }
+    setAdding(false)
+  }
+
   return (
     <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="modal" style={{ maxWidth: 780 }}>
@@ -80,6 +98,14 @@ export default function QuoteView({ quote, settings, onClose, onEdit, onAccept, 
             </div>
           )}
         </div>
+        {fromCal?.added > 0 && (
+          <div className="no-print calendar-diff">
+            <span>
+              {fromCal.added} lesson{fromCal.added === 1 ? '' : 's'} on the calendar this month {fromCal.added === 1 ? "isn't" : "aren't"} on this quote yet.
+            </span>
+            <button type="button" className="btn btn-outline btn-sm" onClick={addFromCalendar} disabled={adding}>{adding ? 'Adding…' : 'Add them'}</button>
+          </div>
+        )}
         <div className="modal-body print-area">
           <div ref={docRef} style={{ background: '#fff' }}>
             <QuoteDocument quote={quote} settings={settings} copy={copy} />

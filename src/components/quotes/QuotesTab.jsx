@@ -233,6 +233,8 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
         <QuoteView
           quote={viewing}
           settings={settings}
+          students={students}
+          bookings={bookings}
           onClose={() => setViewingId(null)}
           onEdit={() => setEditing({ quote: viewing })}
           onAccept={() => setAccepting(viewing)}

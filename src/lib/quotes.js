@@ -252,6 +252,59 @@ export function calendarQuoteParts(lessonsOnCal, period, settings) {
 }
 
 /**
+ * A draft quote brought in line with the calendar for its period, or null
+ * when nothing would change (or it isn't a draft, or the student has nothing
+ * on the calendar then). `replace`: the quote becomes exactly what's on the
+ * calendar; otherwise the quote's own lessons stay and calendar lessons it
+ * doesn't have yet (same date and start time) are added. With `ownOnly`,
+ * "the quote's own lessons" are the ones it had before the calendar was
+ * first added (`calendarBase`), so a lesson taken off the calendar comes off
+ * again. The bursary and discount stay as they are on the quote.
+ * `added`/`removed`: lesson counts.
+ */
+export function draftWithCalendar(quote, student, bookings, settings, { replace = false, ownOnly = false } = {}) {
+  if (!quote || quote.status !== 'draft' || !student || !quote.from || !quote.to) return null
+  const period = { from: quote.from, to: quote.to }
+  const onCal = calendarLessons(student, bookings, period)
+  const base = ownOnly && Array.isArray(quote.calendarBase) ? new Set(quote.calendarBase) : null
+  // Nothing on the calendar: leave the quote, unless calendar lessons added before must come off.
+  if (!onCal.length && (replace || !base)) return null
+  const closed = closedDays(settings, period.from, period.to)
+  const current = (quote.lessons || quoteLessons({ ...period, slots: quote.slots, skipped: quote.skipped, included: quote.included, closed }))
+    .filter((l) => l.on)
+  const at = (date, slot) => `${date}|${slot.startTime}`
+  const own = replace ? [] : current.map((l) => ({ date: l.date, slot: quote.slots?.[l.slot] }))
+    .filter((l) => l.slot && (!base || base.has(at(l.date, l.slot))))
+  const ownAt = new Set(own.map((l) => at(l.date, l.slot)))
+  const combined = [...own, ...onCal.filter((l) => !ownAt.has(at(l.date, l.slot)))]
+  const parts = calendarQuoteParts(combined, period, settings)
+  const lessons = quoteLessons({ ...period, slots: parts.slots, skipped: parts.skipped, included: parts.included, closed })
+  const sig = (list, slots) => list.filter((l) => l.on).map((l) => {
+    const s = slots?.[l.slot] || {}
+    return [l.date, l.startTime, l.endTime, Number(l.rate), s.mode, s.type || 'individual', s.title || ''].join('|')
+  }).sort()
+  const before = sig(current, quote.slots)
+  const after = sig(lessons, parts.slots)
+  if (before.join('#') === after.join('#') || after.length === 0) return null
+  const totals = quoteTotals(lessons, { bursaryPercent: quote.bursaryPercent || 0, discountPercent: quote.discountPercent || 0 })
+  const was = new Set(before)
+  const now = new Set(after)
+  return {
+    slots: parts.slots,
+    skipped: parts.skipped,
+    included: parts.included,
+    lessons,
+    ...totals,
+    ...(replace ? {} : { calendarBase: [...ownAt] }),
+    added: after.filter((x) => !was.has(x)).length,
+    removed: before.filter((x) => !now.has(x)).length
+  }
+}
+
+/** Drafts that keep themselves in line with the calendar: made by Prepare (or on the 20th) and never edited by hand. */
+export const followsCalendar = (quote) => quote?.status === 'draft' && quote.prepared === true && !quote.updatedAt
+
+/**
  * Who a month's quotes can be prepared for, and the ready-made quote:
  * - anyone with lessons on the calendar that month gets a quote for exactly
  *   those lessons (`source: 'calendar'`), whether they prepay or not;

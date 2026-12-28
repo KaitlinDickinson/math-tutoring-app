@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { differenceInCalendarDays } from 'date-fns'
 import {
-  listenStudents, listenSessions, listenBookings, listenInvoices, listenSettings, listenQuotes, addNumberedInvoice, addNumberedQuote, claimAutoQuotes, numberExistingInvoices, ensureNumberingScheme, updateInvoice, FIRST_NUMBERED_MONTH
+  listenStudents, listenSessions, listenBookings, listenInvoices, listenSettings, listenQuotes, addNumberedInvoice, addNumberedQuote, claimAutoQuotes, updateQuote, numberExistingInvoices, ensureNumberingScheme, updateInvoice, FIRST_NUMBERED_MONTH
 } from '../lib/db'
 import {
   buildMonthlyInvoice, monthsWithSessions, formatCurrency, formatDate, monthLabel, exportInvoicesCSV, nowStamp,
@@ -10,7 +10,7 @@ import {
   SYNCED_FIELDS, sameSynced, lockedInvoice, todayISO, MIN_PREPAID_LESSONS
 } from '../lib/helpers'
 import {
-  isPrepaid, prepaidAllocations, withPrepayment, autoPrepayment, prepaidBalance, PREPAID_ISSUE_DAY, autoQuoteMonth, monthQuoteRows, invoiceQuotes
+  isPrepaid, prepaidAllocations, withPrepayment, autoPrepayment, prepaidBalance, PREPAID_ISSUE_DAY, autoQuoteMonth, monthQuoteRows, invoiceQuotes, draftWithCalendar, followsCalendar
 } from '../lib/quotes'
 import QuotesTab from '../components/quotes/QuotesTab'
 import InvoiceView from '../components/InvoiceView'
@@ -231,6 +231,25 @@ export default function Invoices() {
       })
       .catch((err) => console.error("Making next month's quotes failed:", err))
   }, [loaded, settingsReady]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Prepared drafts nobody has edited or sent yet follow the calendar: a
+  // lesson added to (or taken off) the calendar for that month is added to
+  // (or taken off) the draft. Only writes when something changed.
+  const syncingDrafts = useRef(new Set())
+  useEffect(() => {
+    if (!loaded || !settingsReady) return
+    quotes.filter(followsCalendar).forEach((q) => {
+      if (syncingDrafts.current.has(q.id)) return
+      const student = students.find((s) => s.id === q.studentId)
+      const next = draftWithCalendar(q, student, bookings, settings, { replace: !!q.fromCalendar, ownOnly: true })
+      if (!next) return
+      const { added, removed, ...fields } = next // eslint-disable-line no-unused-vars
+      syncingDrafts.current.add(q.id)
+      updateQuote(q.id, { ...fields, calendarSyncedAt: nowStamp() })
+        .catch((err) => console.error('Updating a draft quote from the calendar failed:', err))
+        .finally(() => syncingDrafts.current.delete(q.id))
+    })
+  }, [loaded, settingsReady, quotes, bookings, students, settings])
 
   // Invoices from October 2026 onward without a number get one: month by
   // month, in student-name order, all in one transaction.

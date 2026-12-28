@@ -983,6 +983,8 @@ table.invoice-ledger tfoot .num { color: var(--ink); }
 .settings-message { font-size: 13px; padding: 10px 14px; border-radius: var(--radius); margin-bottom: 16px; }
 .settings-message.ok { background: var(--accent-soft); color: var(--accent); }
 .settings-message.error { background: var(--red-soft); color: var(--red); }
+.calendar-diff { display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: var(--amber-soft); color: var(--amber); font-size: 13px; font-weight: 600; }
+.calendar-diff .btn { margin-left: auto; }
 
 /* Beside the preview there isn't room for a side-by-side intro column */
 @media (max-width: 1360px) {

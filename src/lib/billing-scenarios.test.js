@@ -427,3 +427,51 @@ test('an approved quote and the invoices it pays find each other', () => {
   assert.deepEqual(invoiceQuotes(feb, [janQ, febDraft]), [])
   assert.deepEqual(invoiceQuotes(other, [janQ]), [])
 })
+
+import { draftWithCalendar, followsCalendar } from './quotes.js'
+
+test('draft quotes follow the calendar: a group lesson added later joins each child\'s draft', () => {
+  const kid = { id: 's1', firstName: 'Ana', lastName: 'B', hourlyRate: 250, billingPlan: 'prepaid' }
+  const jan = monthPeriod(2027, 0)
+  const mondays = weekly('mon', 1, '15:00', '16:00', '2027-01-04', '2027-12-27')
+  const [row] = monthQuoteRows({ students: [kid], bookings: [mondays], quotes: [], settings: {}, period: jan, today: '2026-12-20' })
+  const draft = { ...row.draft, id: 'q1', number: 'Q2701', status: 'draft', prepared: true }
+  assert.equal(followsCalendar(draft), true)
+  assert.equal(draftWithCalendar(draft, kid, [mondays], {}, { replace: true }), null, 'nothing changed yet')
+
+  // Marisa adds the Tuesday 80's group on Fridays at 16:00, R200 for this child.
+  const group = { ...weekly('fri', 5, '16:00', '17:00', '2027-01-08', '2027-12-31'), type: 'group', title: "Tuesday 80's", studentIds: ['s1', 's2', 's3'], ratesOverride: { s1: 200 } }
+  const next = draftWithCalendar(draft, kid, [mondays, group], {}, { replace: true })
+  assert.equal(next.added, 4) // Fridays 8, 15, 22, 29 Jan
+  assert.equal(next.removed, 0)
+  assert.equal(next.total, 4 * 250 + 4 * 200)
+  assert.equal(next.slots.find((s) => s.type === 'group').title, "Tuesday 80's")
+
+  // Taking a Monday off the calendar takes it off the draft too.
+  const fewer = draftWithCalendar({ ...draft, ...next }, kid, [{ ...mondays, skipDates: ['2027-01-11'] }, group], {}, { replace: true })
+  assert.equal(fewer.removed, 1)
+  assert.equal(fewer.total, 3 * 250 + 4 * 200)
+
+  // Edited by hand, sent, or not a draft: left alone (the hand-edited one is only offered the extra lessons).
+  assert.equal(followsCalendar({ ...draft, updatedAt: '2026-12-21T10:00:00' }), false)
+  assert.equal(draftWithCalendar({ ...draft, status: 'sent' }, kid, [mondays, group], {}), null)
+  // A draft made from the usual lessons keeps them; a calendar lesson added
+  // and then taken off again comes off the draft too.
+  const usual = { ...draft, fromCalendar: false }
+  const withGroup = draftWithCalendar(usual, kid, [group], {}, { ownOnly: true })
+  assert.equal(withGroup.added, 4)
+  assert.equal(withGroup.total, 4 * 250 + 4 * 200)
+  const { added, removed, ...saved } = withGroup // eslint-disable-line no-unused-vars
+  const groupGone = draftWithCalendar({ ...usual, ...saved }, kid, [{ ...group, studentIds: ['s2', 's3'] }, mondays], {}, { ownOnly: true })
+  assert.equal(groupGone.removed, 4)
+  assert.equal(groupGone.total, 4 * 250)
+  const nothingLeft = draftWithCalendar({ ...usual, ...saved }, kid, [], {}, { ownOnly: true })
+  assert.equal(nothingLeft.removed, 4, 'the group was the only thing on the calendar')
+  assert.equal(nothingLeft.total, 4 * 250)
+
+  const edited = { ...draft, slots: draft.slots.map((s) => ({ ...s, rate: 300 })), lessons: draft.lessons.map((l) => ({ ...l, rate: 300 })) }
+  const offer = draftWithCalendar(edited, kid, [mondays, group], {})
+  assert.equal(offer.added, 4)
+  assert.equal(offer.removed, 0, 'her own R300 Mondays stay')
+  assert.equal(offer.total, 4 * 300 + 4 * 200)
+})
