@@ -33,13 +33,7 @@ await setDoc(doc(db, 'settings', 'general'), {
     businessName: 'Multiplying Minds', address: '', contactEmail: 'marisa@example.com', contactPhone: '082 000 0000',
     bankName: 'FNB', accountHolder: 'Multiplying Minds', accountNumber: '63229304231', branchCode: '250655'
   },
-  // Example term dates and a closure so quotes have periods to pick (test data only).
-  terms: [
-    { name: 'Term 1', start: '2027-01-13', end: '2027-03-26' },
-    { name: 'Term 2', start: '2027-04-06', end: '2027-06-25' },
-    { name: 'Term 3', start: '2027-07-20', end: '2027-10-01' },
-    { name: 'Term 4', start: '2027-10-11', end: '2027-12-08' }
-  ],
+  // An example closed day so monthly quotes show one left out (test data only).
   closures: [{ date: '2027-02-15', endDate: '2027-02-16', label: 'Exam break (example)' }]
 }, { merge: true })
 // The public copy of the logo and banking details the registration form shows.

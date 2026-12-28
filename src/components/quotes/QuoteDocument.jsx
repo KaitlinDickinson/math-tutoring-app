@@ -148,8 +148,9 @@ export default function QuoteDocument({ quote, settings, copy = 'parent' }) {
 
       {quote.note && <p style={{ marginTop: 16, whiteSpace: 'pre-line' }}>{quote.note}</p>}
       <p className="quote-estimate">
-        This quote is an estimate based on the lessons planned for the period. Each month is invoiced for the lessons booked that month,
-        and any amount paid in advance is used against those invoices.
+        {quote.from?.slice(0, 7) === quote.to?.slice(0, 7)
+          ? 'This quote is an estimate based on the lessons booked for the month. The month is invoiced for the lessons booked, and the amount paid in advance is used against that invoice.'
+          : 'This quote is an estimate based on the lessons booked for these months. Each month is invoiced for the lessons booked that month, and any amount paid in advance is used against those invoices.'}
       </p>
 
       {hasBanking && (forSponsor ? quote.bursaryAmount : quote.total) > 0 && (

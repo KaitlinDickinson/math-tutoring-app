@@ -25,7 +25,7 @@ const TAB_INTROS = {
   general: 'Your business details, logo, watermark, default rate and WhatsApp message.',
   users: 'Who can log in to the admin side.',
   register: 'The online registration form parents fill in. Build it like a Google Form, in English and Afrikaans.',
-  quotes: 'Term dates, closed days and public holidays for quotes, plus prepaid billing and quote defaults. Set up once a year.'
+  quotes: 'Closed days and public holidays for the monthly quotes, plus prepaid billing and quote defaults.'
 }
 
 export default function Settings() {
