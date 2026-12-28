@@ -100,9 +100,7 @@ export default function QuoteView({ quote, settings, onClose, onEdit, onAccept, 
         ) : (
           <div className="modal-footer no-print quote-actions">
             {quote.status !== 'accepted' && <button className="btn btn-accent" onClick={onAccept}>Accept…</button>}
-            <button className={quote.status === 'accepted' ? 'btn btn-accent' : 'btn btn-outline'} onClick={onPayments}>
-              {paid > 0 ? 'Payments' : 'Record payment'}
-            </button>
+            {quote.status === 'accepted' && <button className="btn btn-outline" onClick={onPayments}>Payments</button>}
             <button className="btn btn-whatsapp" onClick={handleWhatsApp} disabled={!pdf}>{pdf || pdfError ? 'Send on WhatsApp' : 'Preparing PDF…'}</button>
             <button className="btn btn-outline" onClick={() => { downloadBlob(pdf, filename); markSent() }} disabled={!pdf}>Download PDF</button>
             <button className="btn btn-outline" onClick={onEdit}>Edit</button>

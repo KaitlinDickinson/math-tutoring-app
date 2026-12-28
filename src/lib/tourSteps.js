@@ -37,7 +37,7 @@ export const TOUR_STEPS = [
     path: '/admin/billing/quotes',
     target: 'quotes-table',
     title: '4. The parent pays',
-    body: 'Press Accept and record the payment. The lessons go on the calendar.'
+    body: 'When the proof of payment comes in, press Accept and enter the amount. The lessons go on the calendar.'
   },
   {
     path: '/admin/billing/invoices',

@@ -92,7 +92,7 @@ export default function QuotesTab({ quotes, students, bookings, invoices, settin
                     <td className="row-actions" onClick={(e) => e.stopPropagation()}>
                       {x.status !== 'accepted'
                         ? <button className="btn btn-accent btn-sm" onClick={() => setAccepting(x)}>Accept</button>
-                        : <button className="btn btn-outline btn-sm" onClick={() => setPaying(x)}>{paid > 0 ? 'Payments' : 'Record payment'}</button>}
+                        : <button className="btn btn-outline btn-sm" onClick={() => setPaying(x)}>Payments</button>}
                       <button className="btn btn-outline btn-sm" onClick={() => setViewingId(x.id)}>Open</button>
                     </td>
                   </tr>

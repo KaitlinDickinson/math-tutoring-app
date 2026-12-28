@@ -10,8 +10,9 @@ const fullName = (s) => `${s.firstName} ${s.lastName}`.trim()
 // Saying yes to a quote, in one step: the lessons go on the calendar (new
 // weekly bookings with the quote's days off, or the student is added to a
 // group lesson that's already there), the student moves to prepaid billing
-// with the quote's bursary and discount, and the payment is recorded if the
-// parent has paid. Nothing is typed in twice.
+// with the quote's bursary and discount, and the payment on the parent's
+// proof of payment is recorded. Accepting means the POP has come in.
+// Nothing is typed in twice.
 export default function AcceptQuoteModal({ quote, students, bookings, onClose, onDone }) {
   const [studentId, setStudentId] = useState(quote.studentId || '')
   const student = students.find((s) => s.id === studentId) || null
@@ -31,7 +32,6 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
     return same && slot.type === 'group' ? same.id : 'new'
   }))
   const [prepaid, setPrepaid] = useState(true)
-  const [recordPayment, setRecordPayment] = useState(false)
   const [payDate, setPayDate] = useState(todayISO())
   const [payMethod, setPayMethod] = useState(METHODS.includes(student?.paymentMethod) ? student.paymentMethod : 'EFT')
   const [payAmount, setPayAmount] = useState(String(quote.total))
@@ -88,7 +88,7 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
 
       const amount = Math.round((Number(payAmount) || 0) * 100) / 100
       const payments = [...(quote.payments || [])]
-      if (recordPayment && amount > 0) payments.push({ date: payDate, method: payMethod, amount, reference: payRef.trim() })
+      if (amount > 0) payments.push({ date: payDate, method: payMethod, amount, reference: payRef.trim() })
 
       await acceptQuote({
         quoteId: quote.id,
@@ -105,7 +105,7 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
           payments
         }
       })
-      onDone(`Quote ${quote.number} accepted${newBookings.length + joins.length ? `: ${newBookings.length + joins.length} weekly lesson${newBookings.length + joins.length === 1 ? '' : 's'} on the calendar` : ''}${recordPayment && amount > 0 ? `, ${formatCurrency(amount)} payment recorded` : ''}.`)
+      onDone(`Quote ${quote.number} accepted${newBookings.length + joins.length ? `: ${newBookings.length + joins.length} weekly lesson${newBookings.length + joins.length === 1 ? '' : 's'} on the calendar` : ''}${amount > 0 ? `, ${formatCurrency(amount)} payment recorded` : ''}.`)
     } catch (err) {
       setError(`Couldn't accept the quote (${err.code || err.message}). Please try again.`)
       setSaving(false)
@@ -173,21 +173,20 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
       </section>
 
       <section className="quote-step">
-        <label className="checkbox-row"><input type="checkbox" checked={recordPayment} onChange={(e) => setRecordPayment(e.target.checked)} /> <strong>The parent has paid</strong></label>
-        {recordPayment && (
-          <div style={{ marginTop: 10 }}>
-            <div className="field-row">
-              <div className="field"><label htmlFor="aq-date">Date paid</label><input id="aq-date" type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} /></div>
-              <div className="field"><label htmlFor="aq-method">Method</label>
-                <select id="aq-method" value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>{METHODS.map((m) => <option key={m}>{m}</option>)}</select>
-              </div>
-            </div>
-            <div className="field-row">
-              <div className="field"><label htmlFor="aq-amount">Amount</label><input id="aq-amount" type="number" min="0" step="0.01" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} /></div>
-              <div className="field"><label htmlFor="aq-ref">Reference</label><input id="aq-ref" value={payRef} onChange={(e) => setPayRef(e.target.value)} /></div>
+        <h4>Proof of payment</h4>
+        <p className="field-hint" style={{ marginTop: 0 }}>Enter what's on the parent's POP. It pays their invoices automatically.</p>
+        <div style={{ marginTop: 10 }}>
+          <div className="field-row">
+            <div className="field"><label htmlFor="aq-date">Date paid</label><input id="aq-date" type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} /></div>
+            <div className="field"><label htmlFor="aq-method">Method</label>
+              <select id="aq-method" value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>{METHODS.map((m) => <option key={m}>{m}</option>)}</select>
             </div>
           </div>
-        )}
+          <div className="field-row">
+            <div className="field"><label htmlFor="aq-amount">Amount paid</label><input id="aq-amount" type="number" min="0" step="0.01" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} /></div>
+            <div className="field"><label htmlFor="aq-ref">Reference</label><input id="aq-ref" value={payRef} onChange={(e) => setPayRef(e.target.value)} /></div>
+          </div>
+        </div>
       </section>
     </Modal>
   )
