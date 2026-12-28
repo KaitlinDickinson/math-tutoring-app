@@ -97,7 +97,7 @@ export default function StudentSummary({ student, onEdit, onClose }) {
       <div className="summary-actions">
         <button className="btn btn-outline btn-sm" onClick={() => { onClose(); onEdit(student) }}>Edit</button>
         <button className="btn btn-outline btn-sm" onClick={() => go(`/admin/billing/statements?student=${student.id}`)}>Statement</button>
-        <button className="btn btn-outline btn-sm" onClick={() => go(`/admin/billing/quotes?new=${student.id}`)}>New quote</button>
+        {isPrepaid(student) && <button className="btn btn-outline btn-sm" onClick={() => go(`/admin/billing/quotes?new=${student.id}`)}>New quote</button>}
         <button className="btn btn-outline btn-sm" onClick={() => go(`/admin/billing/invoices?q=${encodeURIComponent(fullName(student))}`)}>Invoices</button>
         <button className="btn btn-outline btn-sm" onClick={() => go('/admin/calendar')}>Calendar</button>
       </div>

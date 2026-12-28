@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { listenStudents, addStudent, updateStudent, deleteStudent, bulkUpdateStudents, listenSettings, saveSettings, listenRegistrations, listenRegistrationForms, listenPublicRegistration } from '../lib/db'
 import { rolloverUpdates } from '../lib/registration'
 import { formatCurrency, exportStudentsCSV, billingPlanLabel } from '../lib/helpers'
+import { isPrepaid } from '../lib/quotes'
 import StudentSummary from '../components/StudentSummary'
 import Modal from '../components/Modal'
 import StudentForm from '../components/StudentForm'
@@ -272,7 +273,8 @@ export default function Students() {
                   {columnOrder.map((key) => <td key={key}>{renderCell(key, s, regYear, setSummaryFor, rowIndex === 0)}</td>)}
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <button className="btn btn-outline btn-sm" data-tour={rowIndex === 0 ? 'student-edit' : undefined} onClick={() => setModal(s)}>Edit</button>{' '}
-                    {!s.archived && <><button className="btn btn-outline btn-sm" data-tour={rowIndex === 0 ? 'student-quote' : undefined} onClick={() => navigate(`/admin/billing/quotes?new=${s.id}`)} title="Make a quote for this student">Quote</button>{' '}</>}
+                    {/* Quotes are for students who pay in advance. */}
+                    {!s.archived && isPrepaid(s) && <><button className="btn btn-outline btn-sm" onClick={() => navigate(`/admin/billing/quotes?new=${s.id}`)} title="Make a quote for this student">Quote</button>{' '}</>}
                     {(s.registrationIds || []).length > 0 && <><button className="btn btn-outline btn-sm" onClick={() => setDetailsFor(s)}>Registration</button>{' '}</>}
                     <button className="btn btn-outline btn-sm" onClick={() => setArchived(s, !s.archived)}>{s.archived ? 'Unarchive' : 'Archive'}</button>{' '}
                     <button className="btn btn-danger btn-sm" onClick={() => setConfirmDelete(s)}>Delete</button>
