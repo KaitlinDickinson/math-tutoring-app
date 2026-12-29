@@ -173,6 +173,92 @@ export function syncQuoteCalendar(quote, student, bookings, newId) {
   return { ops: [...off.ops, ...on.ops], bookings: on.bookings }
 }
 
+/** Every date a booking takes place on, in order. */
+function occurrences(b) {
+  const out = []
+  const end = b.endDate || b.startDate
+  if (!b.startDate || !end) return out
+  for (let d = parseISO(b.startDate); iso(d) <= end; d = addDays(d, 1)) if (occursOnDate(b, iso(d))) out.push(iso(d))
+  return out
+}
+
+const without = (map, sid) => Object.fromEntries(Object.entries(map || {}).filter(([k]) => k !== sid))
+
+/**
+ * Deleting a quote with "Also take the lessons off the calendar": the child
+ * comes off every lesson on the quote's dates from `today` on, whether the
+ * quote put it there or it was booked first. Earlier lessons stay (they may
+ * have been attended and billed). Lessons outside the quote's dates are
+ * untouched: a booking of the child's own gets those dates skipped; from a
+ * shared (group) booking that runs on past the quote, the child is taken out
+ * for just those dates by splitting the booking where they leave and come
+ * back, so the group is still one lesson on each date.
+ * Returns { ops, count } (count: the child's lessons taken off).
+ */
+export function takeOffCalendar(quote, bookings, today, newId) {
+  const sid = quote.studentId
+  const ops = []
+  if (!sid) return { ops, count: 0 }
+  const want = new Set((quote.lessons || []).filter((l) => l.on && l.date >= today).map((l) => `${l.date}|${l.startTime}|${l.endTime}`))
+  let count = 0
+  for (const b of bookings || []) {
+    if (b.walkIn || !b.studentIds?.includes(sid)) continue
+    const all = occurrences(b)
+    const off = new Set(all.filter((d) => want.has(`${d}|${b.startTime}|${b.endTime}`)))
+    if (!off.size) continue
+    count += off.size
+    if (b.studentIds.length === 1) {
+      // Their own booking: skip those dates, or delete it if nothing is left.
+      if (all.every((d) => off.has(d))) ops.push({ kind: 'delete', bookingId: b.id })
+      else ops.push({ kind: 'update', bookingId: b.id, patch: { skipDates: [...new Set([...(b.skipDates || []), ...off])].sort() } })
+      continue
+    }
+    if (all.every((d) => off.has(d))) { ops.push({ kind: 'remove', bookingId: b.id, studentIds: [sid] }); continue }
+    // A shared booking: one piece per run of dates with or without the child.
+    const runs = []
+    all.forEach((d) => {
+      const out = off.has(d)
+      const last = runs[runs.length - 1]
+      if (last && last.out === out) last.dates.push(d)
+      else runs.push({ out, dates: [d] })
+    })
+    runs.forEach((run, i) => {
+      const from = run.dates[0]
+      const to = run.dates[run.dates.length - 1]
+      const piece = {
+        startDate: from,
+        endDate: to,
+        skipDates: (b.skipDates || []).filter((d) => d >= from && d <= to),
+        studentIds: run.out ? b.studentIds.filter((x) => x !== sid) : b.studentIds,
+        ratesOverride: run.out ? without(b.ratesOverride, sid) : (b.ratesOverride || {}),
+        fromQuote: run.out ? without(b.fromQuote, sid) : (b.fromQuote || {})
+      }
+      if (b.onlineAbsent) piece.onlineAbsent = b.onlineAbsent.filter((k) => k.slice(0, 10) >= from && k.slice(0, 10) <= to)
+      // The first piece keeps the booking (and the sign-ins linked to it).
+      if (i === 0) ops.push({ kind: 'update', bookingId: b.id, patch: piece })
+      else {
+        const { id, ...rest } = b // eslint-disable-line no-unused-vars
+        ops.push({ kind: 'create', id: newId(), data: { ...rest, ...piece } })
+      }
+    })
+  }
+  return { ops, count }
+}
+
+/**
+ * Everything "Delete, and take the lessons off the calendar" does: what the
+ * quote put on the calendar comes off whole (a group it joined, a booking it
+ * made), then the child's other lessons on its dates from today on.
+ * `count`: the child's lessons on the quote's dates, from today, now on the
+ * calendar (what the confirmation shows).
+ */
+export function deleteQuoteOps(quote, bookings, today, newId) {
+  const count = takeOffCalendar(quote, bookings, today, newId).count
+  const added = unplaceQuote({ ...quote, status: 'declined' }, bookings)
+  const rest = takeOffCalendar(quote, added.bookings, today, newId)
+  return { ops: [...added.ops, ...rest.ops], count }
+}
+
 /**
  * Accepting a quote: the bookings it (or an earlier quote not accepted,
  * on the same lessons) put the child on become theirs for good.

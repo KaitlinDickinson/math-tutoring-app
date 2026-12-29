@@ -121,3 +121,52 @@ test('calendar marks: accepted, no payment yet, or (prepaid) not on a quote', ()
   assert.equal(quoteMark(mon, anna, '2027-01-11', [{ ...q, status: 'declined' }]).label, 'Not on a quote')
   assert.equal(quoteMark(mon, { ...anna, billingPlan: 'monthly' }, '2027-02-01', []), null, 'monthly payers: no mark')
 })
+
+import { deleteQuoteOps } from './quoteCalendar.js'
+
+const lessonsOf = (cal, sid, from = '2026-12-01', to = '2027-12-31') =>
+  cal.filter((b) => b.studentIds.includes(sid)).flatMap((b) => datesOf(b, from, to)).sort()
+
+test('deleting a quote takes the child off its lessons from today, and nothing else', () => {
+  const kari = kid('kari')
+  // Booked first: Kari's own Mondays for January and February.
+  const own = { id: 'own', type: 'individual', title: '', startTime: '15:00', endTime: '16:00', repeat: 'weekly', daysOfWeek: [1], startDate: '2027-01-04', endDate: '2027-02-22', studentIds: ['kari'], ratesOverride: {} }
+  const q = quote('qk', 'kari', [mondays])
+  // Deleted on 10 January: the 4th has been and stays; February stays.
+  const r = deleteQuoteOps(q, [own], '2027-01-10', newId)
+  assert.equal(r.count, 3)
+  const cal = apply([own], r.ops)
+  assert.deepEqual(lessonsOf(cal, 'kari', '2027-01-01', '2027-02-28'), ['2027-01-04', '2027-02-01', '2027-02-08', '2027-02-15', '2027-02-22'])
+
+  // A booking with only the quote's lessons goes altogether.
+  const janOnly = { ...own, endDate: '2027-01-25' }
+  assert.deepEqual(apply([janOnly], deleteQuoteOps(q, [janOnly], '2026-12-29', newId).ops), [])
+})
+
+test('deleting a quote: the child leaves the group for just those dates; the group stays one lesson', () => {
+  const [a, c] = [kid('a'), kid('c')]
+  // The group booked first for the year, from December.
+  const year = { id: 'grp', type: 'group', title: "Tuesday 80's", startTime: '16:00', endTime: '17:00', repeat: 'weekly', daysOfWeek: [5], startDate: '2026-12-04', endDate: '2027-03-26', studentIds: ['a', 'c', 'm'], ratesOverride: { c: 200 } }
+  const q = quote('qc', 'c', [fridayGroup])
+  const r = deleteQuoteOps(q, [year], '2026-12-29', newId)
+  assert.equal(r.count, 5)
+  const cal = apply([year], r.ops)
+  assert.equal(cal.length, 3, 'December, January, February to March')
+  assert.deepEqual(lessonsOf(cal, 'c').filter((d) => d.startsWith('2027-01')), [], 'c is off every January Friday')
+  assert.ok(lessonsOf(cal, 'c').includes('2026-12-04'), 'past lessons stay')
+  assert.ok(lessonsOf(cal, 'c').includes('2027-02-05'), 'February stays')
+  assert.deepEqual(lessonsOf(cal, 'a'), lessonsOf([year], 'a'), 'everyone else keeps every lesson')
+  // Never two group lessons on one date.
+  const all = cal.flatMap((b) => datesOf(b, '2026-12-01', '2027-03-31'))
+  assert.equal(all.length, new Set(all).size)
+  assert.equal(cal.find((b) => b.id === 'grp').endDate, '2026-12-25', 'the booking with the past sign-ins keeps its id')
+  assert.equal(cal.find((b) => b.startDate === '2027-01-01').ratesOverride.c, undefined)
+
+  // A group the (unaccepted) quote joined: the child leaves it altogether.
+  const joined = apply([year], [{ kind: 'remove', bookingId: 'grp', studentIds: ['c'] }])
+  const placed = placeQuote(q, c, joined, newId)
+  const afterDelete = apply(apply(joined, placed.ops), deleteQuoteOps(q, apply(joined, placed.ops), '2026-12-29', newId).ops)
+  assert.deepEqual(lessonsOf(afterDelete, 'c'), [])
+  assert.deepEqual(lessonsOf(afterDelete, 'a'), lessonsOf([year], 'a'))
+  void a
+})

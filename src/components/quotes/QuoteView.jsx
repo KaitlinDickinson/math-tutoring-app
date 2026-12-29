@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import QuoteDocument from './QuoteDocument'
-import { updateQuote, deleteQuoteAndLessons, putQuoteOnCalendar } from '../../lib/db'
-import { unplaceQuote } from '../../lib/quoteCalendar'
-import { formatCurrency, formatDate, whatsAppLink, whatsAppNumber, invoicePdfBlob, downloadBlob, nowStamp } from '../../lib/helpers'
+import { updateQuote, deleteQuoteAndLessons, putQuoteOnCalendar, newBookingId } from '../../lib/db'
+import { deleteQuoteOps } from '../../lib/quoteCalendar'
+import { formatCurrency, formatDate, whatsAppLink, whatsAppNumber, invoicePdfBlob, downloadBlob, nowStamp, todayISO } from '../../lib/helpers'
 import { fillQuoteMessage, quoteFileName, quoteState, draftWithCalendar, followsCalendar } from '../../lib/quotes'
 import { pdfErrorMessage } from '../../lib/appUpdate'
 
@@ -18,6 +18,9 @@ export default function QuoteView({ quote, settings, students = [], bookings = [
   const [pdfError, setPdfError] = useState(false)
   const [note, setNote] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
+  // Deleting also takes the child's lessons on the quote's dates (from today) off the calendar, unless unticked.
+  const [takeOff, setTakeOff] = useState(true)
+  const [deleting, setDeleting] = useState(false)
   const hasSponsor = quote.bursaryAmount > 0
 
   const contentKey = JSON.stringify([quote, settings, copy])
@@ -61,6 +64,22 @@ export default function QuoteView({ quote, settings, students = [], bookings = [
   }
 
   const paid = (quote.payments || []).reduce((s, p) => s + (Number(p.amount) || 0), 0)
+
+  // How many of the child's lessons on the quote's dates (from today) are on the calendar.
+  const onCalendar = confirmDelete ? deleteQuoteOps(quote, bookings, todayISO(), () => 'x').count : 0
+  const firstName = students.find((s) => s.id === quote.studentId)?.firstName || (quote.studentName || '').split(' ')[0] || 'the student'
+  const removeQuote = async () => {
+    setDeleting(true)
+    try {
+      const ops = takeOff && onCalendar > 0 ? deleteQuoteOps(quote, bookings, todayISO(), newBookingId).ops : []
+      await deleteQuoteAndLessons(quote.id, ops)
+      onClose()
+    } catch (err) {
+      setNote(`The quote couldn't be deleted (${err.code || err.message}). Please try again.`)
+      setDeleting(false)
+      setConfirmDelete(false)
+    }
+  }
 
   // Declined: the lessons come off the calendar; reopened: back on.
   const setStatus = async (next) => {
@@ -131,10 +150,20 @@ export default function QuoteView({ quote, settings, students = [], bookings = [
           </div>
         )}
         {confirmDelete ? (
-          <div className="modal-footer no-print">
-            <span style={{ marginRight: 'auto' }}>Delete quote {quote.number}? {quote.status === 'accepted' ? 'Its lessons stay on the calendar.' : "Its lessons that haven't been paid for come off the calendar."}</span>
+          <div className="modal-footer no-print delete-confirm">
+            <div style={{ marginRight: 'auto' }}>
+              <div>Delete quote {quote.number}?</div>
+              {onCalendar > 0 ? (
+                <label className="checkbox-row" style={{ marginTop: 6 }}>
+                  <input type="checkbox" checked={takeOff} onChange={(e) => setTakeOff(e.target.checked)} />
+                  Also take {firstName}’s {onCalendar} lesson{onCalendar === 1 ? '' : 's'} {quote.from < todayISO() ? 'from today ' : ''}off the calendar
+                </label>
+              ) : (
+                <div className="muted" style={{ fontSize: 13 }}>None of its lessons {quote.from < todayISO() ? 'from today ' : ''}are on the calendar.</div>
+              )}
+            </div>
             <button className="btn btn-outline" onClick={() => setConfirmDelete(false)}>Keep it</button>
-            <button className="btn btn-danger" onClick={async () => { await deleteQuoteAndLessons(quote.id, unplaceQuote({ ...quote, status: 'declined' }, bookings).ops); onClose() }}>Delete</button>
+            <button className="btn btn-danger" disabled={deleting} onClick={removeQuote}>{deleting ? 'Deleting…' : 'Delete'}</button>
           </div>
         ) : (
           <div className="modal-footer no-print quote-actions">
