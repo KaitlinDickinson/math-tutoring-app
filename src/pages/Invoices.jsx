@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { differenceInCalendarDays } from 'date-fns'
 import {
-  listenStudents, listenSessions, listenBookings, listenInvoices, listenSettings, listenQuotes, addNumberedInvoice, addNumberedQuote, claimAutoQuotes, updateQuote, numberExistingInvoices, ensureNumberingScheme, updateInvoice, FIRST_NUMBERED_MONTH
+  listenStudents, listenSessions, listenBookings, listenInvoices, listenSettings, listenQuotes, addNumberedInvoice, addNumberedQuote, claimAutoQuotes, updateQuote, putQuoteOnCalendar, numberExistingInvoices, ensureNumberingScheme, updateInvoice, FIRST_NUMBERED_MONTH
 } from '../lib/db'
 import {
   buildMonthlyInvoice, monthsWithSessions, formatCurrency, formatDate, monthLabel, exportInvoicesCSV, nowStamp,
@@ -12,6 +12,7 @@ import {
 import {
   isPrepaid, prepaidAllocations, withPrepayment, autoPrepayment, prepaidBalance, PREPAID_ISSUE_DAY, autoQuoteMonth, monthQuoteRows, invoiceQuotes, draftWithCalendar, followsCalendar
 } from '../lib/quotes'
+import { placeable } from '../lib/quoteCalendar'
 import QuotesTab from '../components/quotes/QuotesTab'
 import InvoiceView from '../components/InvoiceView'
 import MarkPaidModal from '../components/MarkPaidModal'
@@ -225,12 +226,33 @@ export default function Invoices() {
     claimAutoQuotes(period.key)
       .then(async (claimed) => {
         if (!claimed) return
+        let cal = bookings
         for (const r of rows) {
-          await addNumberedQuote({ ...r.draft, status: 'draft', payments: [], createdAt: nowStamp(), prepared: true, autoPrepared: true })
+          const data = { ...r.draft, status: 'draft', payments: [], createdAt: nowStamp(), prepared: true, autoPrepared: true, calendarPlacedAt: null }
+          const id = await addNumberedQuote(data)
+          cal = (await putQuoteOnCalendar({ ...data, id }, r.student, cal)) || cal
         }
       })
       .catch((err) => console.error("Making next month's quotes failed:", err))
   }, [loaded, settingsReady]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Quotes made before quotes went on the calendar (no calendarPlacedAt at
+  // all) that are still waiting: their lessons go on the calendar once.
+  // If another page got there first, this one stops.
+  const placingOld = useRef(false)
+  useEffect(() => {
+    if (!loaded || placingOld.current) return
+    const old = quotes.filter((q) => !('calendarPlacedAt' in q) && placeable(q) && students.some((s) => s.id === q.studentId))
+    if (old.length === 0) return
+    placingOld.current = true
+    ;(async () => {
+      let cal = bookings
+      for (const q of old) {
+        cal = await putQuoteOnCalendar(q, students.find((s) => s.id === q.studentId), cal, { once: true })
+        if (!cal) break
+      }
+    })().catch((err) => console.error("Putting older quotes' lessons on the calendar failed:", err))
+  }, [loaded]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Prepared drafts nobody has edited or sent yet follow the calendar: a
   // lesson added to (or taken off) the calendar for that month is added to

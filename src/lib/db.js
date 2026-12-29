@@ -4,6 +4,7 @@ import {
 import { db } from '../firebase'
 import { formatInvoiceNumber, firstInvoiceSeq } from './helpers'
 import { formatQuoteNumber } from './quotes'
+import { syncQuoteCalendar } from './quoteCalendar'
 function liveCollection(name, order) {
   return (callback, onError) => {
     const q = order ? query(collection(db, name), orderBy(order)) : collection(db, name)
@@ -143,6 +144,61 @@ export const claimAutoQuotes = (monthKey) => runTransaction(db, async (tx) => {
 })
 export const deleteQuote = (id) => deleteDoc(doc(db, 'quotes', id))
 
+// ---------- A quote's lessons on the calendar (see quoteCalendar.js) ----------
+export const newBookingId = () => doc(collection(db, 'bookings')).id
+
+const writeCalendarOp = (w, op) => {
+  if (op.kind === 'create') w.set(doc(db, 'bookings', op.id), op.data)
+  else if (op.kind === 'delete') w.delete(doc(db, 'bookings', op.bookingId))
+  else if (op.kind === 'update') w.update(doc(db, 'bookings', op.bookingId), op.patch)
+  else if (op.kind === 'join') {
+    const patch = { studentIds: arrayUnion(op.studentId), [`fromQuote.${op.studentId}`]: op.quoteId }
+    if (op.rate != null) patch[`ratesOverride.${op.studentId}`] = op.rate
+    w.update(doc(db, 'bookings', op.bookingId), patch)
+  } else if (op.kind === 'remove') {
+    const patch = { studentIds: arrayRemove(...op.studentIds) }
+    op.studentIds.forEach((sid) => { patch[`fromQuote.${sid}`] = deleteField(); patch[`ratesOverride.${sid}`] = deleteField() })
+    w.update(doc(db, 'bookings', op.bookingId), patch)
+  }
+}
+
+/**
+ * Writes a quote's calendar changes together, and notes on the quote that
+ * its lessons are on the calendar. `once`: only if that hasn't been done
+ * yet (for quotes made before this, placed by whichever page gets there
+ * first). Resolves false when skipped.
+ */
+export const writeQuoteCalendar = (quoteId, ops, { once = false, quotePatch = {} } = {}) => runTransaction(db, async (tx) => {
+  const ref = doc(db, 'quotes', quoteId)
+  const snap = await tx.get(ref)
+  if (once && (!snap.exists() || snap.data().calendarPlacedAt)) return false
+  ops.forEach((op) => writeCalendarOp(tx, op))
+  if (snap.exists()) tx.update(ref, { ...quotePatch, calendarPlacedAt: new Date().toISOString() })
+  return true
+})
+
+/**
+ * Brings the calendar in line with a quote (see syncQuoteCalendar) and
+ * resolves with the bookings as they are afterwards, so the next quote in a
+ * batch builds on them. A prepared draft whose lessons are all on the
+ * calendar now follows the calendar exactly (fromCalendar).
+ */
+export async function putQuoteOnCalendar(quote, student, bookings, { once = false } = {}) {
+  const { ops, bookings: after } = syncQuoteCalendar(quote, student, bookings, newBookingId)
+  if (!ops.length && quote.calendarPlacedAt) return after
+  const quotePatch = quote.prepared && quote.status === 'draft' ? { fromCalendar: true, calendarBase: deleteField() } : {}
+  const done = await writeQuoteCalendar(quote.id, ops, { once, quotePatch })
+  return done ? after : null
+}
+
+/** Deleting a quote and taking its unpaid lessons off the calendar, together. */
+export const deleteQuoteAndLessons = async (quoteId, ops) => {
+  const batch = writeBatch(db)
+  ops.forEach((op) => writeCalendarOp(batch, op))
+  batch.delete(doc(db, 'quotes', quoteId))
+  await batch.commit()
+}
+
 /**
  * Accepting a quote in one go: new bookings, students added to existing
  * bookings, the student's billing plan, and the quote itself.
@@ -150,7 +206,7 @@ export const deleteQuote = (id) => deleteDoc(doc(db, 'quotes', id))
  * `continues`: [{ bookingId, endDate, skipDates }] — last month's weekly
  * booking carried on to the end of this quote.
  */
-export async function acceptQuote({ quoteId, quotePatch, studentId, studentPatch, newBookings, joins, continues = [] }) {
+export async function acceptQuote({ quoteId, quotePatch, studentId, studentPatch, newBookings, joins, continues = [], confirmed = [] }) {
   const batch = writeBatch(db)
   const bookingIds = []
   newBookings.forEach((b) => {
@@ -169,6 +225,11 @@ export async function acceptQuote({ quoteId, quotePatch, studentId, studentPatch
     if (c.skipDates?.length) patch.skipDates = arrayUnion(...c.skipDates)
     batch.update(doc(db, 'bookings', c.bookingId), patch)
     bookingIds.push(c.bookingId)
+  })
+  // Bookings the quote put the child on are theirs for good now.
+  confirmed.forEach((c) => {
+    batch.update(doc(db, 'bookings', c.bookingId), { [`fromQuote.${c.studentId}`]: deleteField() })
+    if (!bookingIds.includes(c.bookingId)) bookingIds.push(c.bookingId)
   })
   if (studentPatch && Object.keys(studentPatch).length) batch.update(doc(db, 'students', studentId), studentPatch)
   batch.update(doc(db, 'quotes', quoteId), { ...quotePatch, bookingIds })

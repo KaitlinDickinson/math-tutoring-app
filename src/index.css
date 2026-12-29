@@ -985,6 +985,11 @@ table.invoice-ledger tfoot .num { color: var(--ink); }
 .settings-message.error { background: var(--red-soft); color: var(--red); }
 .calendar-diff { display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: var(--amber-soft); color: var(--amber); font-size: 13px; font-weight: 600; }
 .calendar-diff .btn { margin-left: auto; }
+.quote-mark { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; vertical-align: 1px; }
+.quote-mark.pending { background: var(--amber-soft); color: var(--amber); }
+.quote-mark.accepted { background: var(--accent-soft); color: var(--accent); }
+.quote-mark.none { background: #eef0f4; color: var(--ink-soft); }
+.pending-dot { display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: var(--amber); vertical-align: 1px; }
 
 /* Beside the preview there isn't room for a side-by-side intro column */
 @media (max-width: 1360px) {

@@ -3,6 +3,7 @@ import Modal from '../Modal'
 import { acceptQuote } from '../../lib/db'
 import { formatCurrency, formatDate, todayISO, nowStamp, occursOnDate } from '../../lib/helpers'
 import { slotLabel, slotSkipDates, slotRange, isPrepaid, weekdayName, continuingBooking, slotOnCalendar, PREPAY_REFERENCE } from '../../lib/quotes'
+import { confirmedOnAccept } from '../../lib/quoteCalendar'
 
 const METHODS = ['EFT', 'Card', 'Cash']
 const fullName = (s) => `${s.firstName} ${s.lastName}`.trim()
@@ -123,6 +124,7 @@ export default function AcceptQuoteModal({ quote, students, bookings, onClose, o
         newBookings,
         joins,
         continues,
+        confirmed: confirmedOnAccept(quote, student.id, bookings),
         quotePatch: {
           status: 'accepted',
           acceptedAt: nowStamp(),

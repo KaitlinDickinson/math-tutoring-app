@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { addDays, format } from 'date-fns'
 import Modal from '../Modal'
 import QuoteDocument from './QuoteDocument'
-import { addNumberedQuote, updateQuote, listenGroups } from '../../lib/db'
+import { addNumberedQuote, updateQuote, listenGroups, putQuoteOnCalendar } from '../../lib/db'
 import { formatCurrency, formatDate, monthLabel, todayISO, nowStamp } from '../../lib/helpers'
 import {
-  WEEKDAYS, closedDays, quoteLessons, quoteTotals, monthPresets, defaultMonthPreset, usualSlots, isPrepaid, studentBursary, DEFAULT_QUOTE_VALID_DAYS, EMPTY_SPONSOR
+  WEEKDAYS, closedDays, quoteLessons, quoteTotals, monthPresets, defaultMonthPreset, usualSlots, calendarLessons, calendarQuoteParts, isPrepaid, studentBursary, DEFAULT_QUOTE_VALID_DAYS, EMPTY_SPONSOR
 } from '../../lib/quotes'
 
 const fullName = (s) => `${s.firstName} ${s.lastName}`.trim()
@@ -14,9 +14,10 @@ const emptyParent = { name: '', surname: '', contact: '', email: '' }
 // Makes or edits a quote. Everything that can come from somewhere else does:
 // the student's parent, rate, bursary and prepay discount, and the days the
 // studio is closed (Settings > Quotes). A quote is normally for one month.
-// For a student who already has lessons, their usual weekly lessons (from
-// the calendar, or their last quote) are filled in too. Marisa ticks
-// the days per week and checks the dates; the quote preview updates as she goes.
+// Lessons are booked on the calendar first: picking the student (or the
+// month) fills in exactly the lessons booked for them in that period. With
+// nothing booked, their usual weekly lessons (last month's bookings, or
+// their last quote) are filled in instead. The preview updates as she goes.
 export default function QuoteEditor({ quote, initial = {}, students, settings, quotes = [], bookings = [], onSaved, onClose }) {
   const quoteSettings = settings?.quotes || {}
   const presets = useMemo(() => monthPresets(todayISO()), [])
@@ -35,15 +36,35 @@ export default function QuoteEditor({ quote, initial = {}, students, settings, q
   const [from, setFrom] = useState(quote?.from || startPeriod.from)
   const [to, setTo] = useState(quote?.to || startPeriod.to)
   const usual = (s) => usualSlots(s, bookings, quotes, todayISO()).map((x) => ({ ...x, rate: String(x.rate) }))
+  // The lessons booked on the calendar for a student in a period, as quote lessons.
+  const booked = (s, f, t) => {
+    if (!s || !f || !t || f > t) return null
+    const onCal = calendarLessons(s, bookings, { from: f, to: t })
+    if (!onCal.length) return null
+    const parts = calendarQuoteParts(onCal, { from: f, to: t }, settings)
+    return { slots: parts.slots.map((x) => ({ ...x, rate: String(x.rate) })), skipped: parts.skipped, included: parts.included, count: onCal.length }
+  }
+  const [start] = useState(() => (quote ? null : booked(startStudent, startPeriod.from, startPeriod.to)))
+  // Where the lessons came from, for the hint under "Lessons each week".
+  const [filled, setFilled] = useState(() => (quote ? null : start ? { from: 'calendar', count: start.count } : null))
   const [slots, setSlots] = useState(() => {
     if (quote?.slots) return quote.slots.map((s) => ({ ...s, rate: String(s.rate) }))
+    if (start) return start.slots
     const known = usual(startStudent)
     return known.length ? known : [
       { day: 1, startTime: '15:00', endTime: '16:00', rate: defaultRate(startStudent), mode: initial.mode === 'online' ? 'online' : 'inPerson', type: 'individual', title: '' }
     ]
   })
-  const [skipped, setSkipped] = useState(quote?.skipped || [])
-  const [included, setIncluded] = useState(quote?.included || [])
+  const [skipped, setSkipped] = useState(quote?.skipped || start?.skipped || [])
+  const [included, setIncluded] = useState(quote?.included || start?.included || [])
+  // A new quote takes the lessons booked in the period, when there are any.
+  const fillFromCalendar = (s, f, t) => {
+    if (quote) return false
+    const b = booked(s, f, t)
+    if (!b) return false
+    setSlots(b.slots); setSkipped(b.skipped); setIncluded(b.included); setFilled({ from: 'calendar', count: b.count })
+    return true
+  }
   const studentBurs = studentBursary(startStudent)
   const [bursaryPercent, setBursaryPercent] = useState(String(quote?.bursaryPercent ?? studentBurs?.percent ?? ''))
   // The sponsor company's details; saved on the student when the quote is accepted.
@@ -84,14 +105,16 @@ export default function QuoteEditor({ quote, initial = {}, students, settings, q
     })
   }
 
-  // Picking a student fills in their usual lessons (or just their rate),
-  // bursary and discount.
+  // Picking a student fills in the lessons booked for them in the period
+  // (or their usual lessons, or just their rate), bursary and discount.
   const pickStudent = (id) => {
     setStudentId(id)
     const s = students.find((x) => x.id === id)
     if (!s) return
-    const known = quote ? [] : usual(s)
-    if (known.length) { setSlots(known); setSkipped([]); setIncluded([]) } else setSlots((list) => list.map((slot) => ({ ...slot, rate: defaultRate(s) })))
+    if (!fillFromCalendar(s, from, to)) {
+      const known = quote ? [] : usual(s)
+      if (known.length) { setSlots(known); setSkipped([]); setIncluded([]); setFilled({ from: 'usual' }) } else { setSlots((list) => list.map((slot) => ({ ...slot, rate: defaultRate(s) }))); setFilled(null) }
+    }
     const b = studentBursary(s)
     setHasBursary(!!b)
     setBursaryPercent(String(b?.percent ?? ''))
@@ -126,7 +149,7 @@ export default function QuoteEditor({ quote, initial = {}, students, settings, q
     else setSkipped(flip())
   }
 
-  const pickPreset = (p) => { setPeriodName(p.name); setFrom(p.from); setTo(p.to) }
+  const pickPreset = (p) => { setPeriodName(p.name); setFrom(p.from); setTo(p.to); fillFromCalendar(student, p.from, p.to) }
 
   // Lessons grouped by month for the date picker.
   const byMonth = []
@@ -169,14 +192,27 @@ export default function QuoteEditor({ quote, initial = {}, students, settings, q
     if (totals.lessonCount === 0) { setError('There are no lessons in this period. Check the days and dates.'); return }
     setSaving(true)
     try {
+      let id = quote?.id
       if (quote) {
         await updateQuote(quote.id, { ...draft, number: quote.number, updatedAt: nowStamp() })
-        onSaved(quote.id)
       } else {
-        const { number, ...data } = draft
-        const id = await addNumberedQuote({ ...data, status: 'draft', payments: [], createdAt: nowStamp() })
-        onSaved(id)
+        const { number, ...data } = draft // eslint-disable-line no-unused-vars
+        id = await addNumberedQuote({ ...data, status: 'draft', payments: [], createdAt: nowStamp(), calendarPlacedAt: null })
       }
+      // The lessons go on the calendar now (marked "no payment yet" until
+      // the quote is accepted); an edit moves them. Never twice.
+      const saved = { ...quote, ...draft, id, status: quote?.status || 'draft' }
+      if (saved.status !== 'accepted') {
+        try {
+          await putQuoteOnCalendar(saved, student, bookings)
+        } catch (err) {
+          console.error("The quote's lessons couldn't be put on the calendar:", err)
+          setError(`The quote is saved, but its lessons couldn't be put on the calendar (${err.code || err.message}). Save it again to try again.`)
+          setSaving(false)
+          return
+        }
+      }
+      onSaved(id)
     } catch (err) {
       setError(`The quote couldn't be saved (${err.code || err.message}). Please try again.`)
       setSaving(false)
@@ -244,6 +280,8 @@ export default function QuoteEditor({ quote, initial = {}, students, settings, q
 
           <section className="quote-step">
             <h4><span className="step-no">3</span> Lessons each week</h4>
+            {filled?.from === 'calendar' && <p className="field-hint" style={{ marginTop: 0 }}>Filled in from the calendar: {filled.count} lesson{filled.count === 1 ? '' : 's'} booked in this period.</p>}
+            {filled?.from === 'usual' && <p className="field-hint" style={{ marginTop: 0 }}>Nothing booked on the calendar in this period yet, so these are their usual lessons. Saving the quote books them.</p>}
             {slots.map((s, i) => (
               <div key={i} className="quote-slot">
                 <div className="pill-row quote-days" role="radiogroup" aria-label="Day of the week">

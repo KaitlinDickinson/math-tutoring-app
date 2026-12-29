@@ -3,13 +3,14 @@ import {
   startOfMonth, endOfMonth, startOfWeek, endOfWeek, addDays, addMonths, addWeeks, format, isSameMonth, isToday
 } from 'date-fns'
 import {
-  listenStudents, listenBookings, listenGroups, listenSessions, addBooking, updateBooking, deleteBooking,
+  listenStudents, listenBookings, listenGroups, listenSessions, listenQuotes, addBooking, updateBooking, deleteBooking,
   deleteSession, setOnlineSession, markOnlineAbsent, clearOnlineAbsent
 } from '../lib/db'
 import {
   bookingsOnDate, todayISO, isOnlineBooking, onlineSessionId, onlineSessionData, onlineAbsentKey
 } from '../lib/helpers'
 import useOnlineAttendance from '../lib/useOnlineAttendance'
+import { quoteMark as markFor } from '../lib/quoteCalendar'
 import Modal from '../components/Modal'
 import BookingForm from '../components/BookingForm'
 
@@ -26,6 +27,7 @@ export default function CalendarPage() {
   const [bookings, setBookings] = useState([])
   const [groups, setGroups] = useState([])
   const [sessions, setSessions] = useState(null)
+  const [quotes, setQuotes] = useState([])
   const [modal, setModal] = useState(null) // null | 'add' | booking (edit)
   const [confirmDelete, setConfirmDelete] = useState(null)
 
@@ -35,7 +37,9 @@ export default function CalendarPage() {
     // Groups are optional here: if they can't load, the form works without them.
     const u3 = listenGroups(setGroups, () => setGroups([]))
     const u4 = listenSessions(setSessions)
-    return () => { u1(); u2(); u3(); u4() }
+    // Quotes only add the paid / not paid yet labels; the calendar works without them.
+    const u5 = listenQuotes(setQuotes, () => setQuotes([]))
+    return () => { u1(); u2(); u3(); u4(); u5() }
   }, [])
 
   useOnlineAttendance(bookings, students, sessions)
@@ -62,7 +66,12 @@ export default function CalendarPage() {
     return s ? `${s.firstName} ${s.lastName}` : '—'
   }
 
+  // Next to a child's name: Accepted, No payment yet, or Not on a quote.
+  const quoteMark = (booking, studentId, date) => markFor(booking, students.find((s) => s.id === studentId), date, quotes)
+
   const handleSave = async (data) => {
+    // A child taken off the booking: forget which quote put them on it.
+    if (data.fromQuote) data = { ...data, fromQuote: Object.fromEntries(Object.entries(data.fromQuote).filter(([sid]) => data.studentIds.includes(sid))) }
     // Online lessons are auto-marked attended from `onlineSince`: a new booking
     // from its start date, one switched to online only from today, so months
     // of past lessons don't suddenly get billed.
@@ -83,7 +92,7 @@ export default function CalendarPage() {
           <h1>Calendar</h1>
           <p>Pre-booked sessions, grouped by time slot.</p>
         </div>
-        <button className="btn btn-accent" onClick={() => setModal('add')}>+ Add booking</button>
+        <button className="btn btn-accent" data-tour="add-booking" onClick={() => setModal('add')}>+ Add booking</button>
       </div>
 
       <div className="cal-toolbar">
@@ -121,11 +130,15 @@ export default function CalendarPage() {
                   <span className="cell-date">{format(day, 'd')}</span>
                   {isToday(day) && <span className="today-label">Today</span>}
                 </span>
-                {shown.map((s) => (
-                  <span key={s.id} className={`cell-slot ${s.walkIn ? 'walk-in' : ''}`}>
-                    {s.startTime} {isOnlineBooking(s) && '💻 '}{s.walkIn && 'Walk-in: '}{s.title || (s.type === 'group' ? 'Group' : nameOf(s.studentIds[0]))}
-                  </span>
-                ))}
+                {shown.map((s) => {
+                  const unpaid = (s.studentIds || []).filter((sid) => quoteMark(s, sid, iso)?.key === 'pending').length
+                  return (
+                    <span key={s.id} className={`cell-slot ${s.walkIn ? 'walk-in' : ''}`}>
+                      {s.startTime} {isOnlineBooking(s) && '💻 '}{s.walkIn && 'Walk-in: '}{s.title || (s.type === 'group' ? 'Group' : nameOf(s.studentIds[0]))}
+                      {unpaid > 0 && <span className="pending-dot" title={`${unpaid} with no payment yet`} aria-label={`${unpaid} with no payment yet`} />}
+                    </span>
+                  )
+                })}
                 {extra > 0 && <span className="cell-more">+{extra} more</span>}
               </div>
             )
@@ -136,6 +149,7 @@ export default function CalendarPage() {
           dateISO={dateISO}
           bookings={bookingsOnDate(bookings, dateISO)}
           nameOf={nameOf}
+          quoteMark={quoteMark}
           students={students}
           sessions={sessions || []}
           onEdit={setModal}
@@ -219,7 +233,7 @@ function OnlineAttendance({ booking, dateISO, students, sessions, nameOf }) {
   )
 }
 
-function DayView({ dateISO, bookings, nameOf, students, sessions, onEdit, onDelete }) {
+function DayView({ dateISO, bookings, nameOf, quoteMark, students, sessions, onEdit, onDelete }) {
   if (bookings.length === 0) {
     return <div className="day-empty">No sessions booked for this day.</div>
   }
@@ -240,7 +254,15 @@ function DayView({ dateISO, bookings, nameOf, students, sessions, onEdit, onDele
                 </span>
               )}
               {b.title && <strong>{b.title}: </strong>}
-              {b.studentIds.map(nameOf).join(', ')}
+              {b.studentIds.map((sid, i) => {
+                const mark = quoteMark(b, sid, dateISO)
+                return (
+                  <span key={sid}>
+                    {i > 0 && ', '}{nameOf(sid)}
+                    {mark && <span className={`quote-mark ${mark.key}`} title={mark.title}>{mark.label}</span>}
+                  </span>
+                )
+              })}
             </div>
             {isOnlineBooking(b) && (
               <OnlineAttendance booking={b} dateISO={dateISO} students={students} sessions={sessions} nameOf={nameOf} />

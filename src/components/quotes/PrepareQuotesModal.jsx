@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import Modal from '../Modal'
-import { addNumberedQuote } from '../../lib/db'
+import { addNumberedQuote, putQuoteOnCalendar } from '../../lib/db'
 import { formatCurrency, todayISO, nowStamp } from '../../lib/helpers'
 import { monthPeriod, monthQuoteRows, WEEKDAYS } from '../../lib/quotes'
 
@@ -45,10 +45,15 @@ export default function PrepareQuotesModal({ students, bookings, quotes, setting
     setError('')
     let made = 0
     try {
-      // One at a time, so the quote numbers follow the names.
+      // One at a time, so the quote numbers follow the names, and each
+      // child's lessons go on the calendar as the last one left it (a group
+      // lesson is made once and the other children join it).
+      let cal = bookings
       for (const r of chosen) {
-        await addNumberedQuote({ ...r.draft, status: 'draft', payments: [], createdAt: nowStamp(), prepared: true })
+        const data = { ...r.draft, status: 'draft', payments: [], createdAt: nowStamp(), prepared: true, calendarPlacedAt: null }
+        const id = await addNumberedQuote(data)
         made += 1
+        cal = (await putQuoteOnCalendar({ ...data, id }, r.student, cal)) || cal
       }
       onDone(`${made} draft quote${made === 1 ? '' : 's'} made for ${period.name}. Open each one to check it, then send it on WhatsApp.`)
     } catch (err) {

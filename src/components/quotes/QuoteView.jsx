@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import QuoteDocument from './QuoteDocument'
-import { updateQuote, deleteQuote } from '../../lib/db'
+import { updateQuote, deleteQuoteAndLessons, putQuoteOnCalendar } from '../../lib/db'
+import { unplaceQuote } from '../../lib/quoteCalendar'
 import { formatCurrency, formatDate, whatsAppLink, whatsAppNumber, invoicePdfBlob, downloadBlob, nowStamp } from '../../lib/helpers'
 import { fillQuoteMessage, quoteFileName, quoteState, draftWithCalendar, followsCalendar } from '../../lib/quotes'
 import { pdfErrorMessage } from '../../lib/appUpdate'
@@ -60,6 +61,17 @@ export default function QuoteView({ quote, settings, students = [], bookings = [
   }
 
   const paid = (quote.payments || []).reduce((s, p) => s + (Number(p.amount) || 0), 0)
+
+  // Declined: the lessons come off the calendar; reopened: back on.
+  const setStatus = async (next) => {
+    await updateQuote(quote.id, { status: next })
+    try {
+      await putQuoteOnCalendar({ ...quote, status: next }, students.find((s) => s.id === quote.studentId), bookings)
+    } catch (err) {
+      console.error('Updating the calendar for this quote failed:', err)
+      setNote(`The calendar couldn't be updated (${err.code || err.message}). Please try again.`)
+    }
+  }
   const status = quoteState(quote)
 
   // A draft edited or made by hand doesn't follow the calendar by itself:
@@ -120,9 +132,9 @@ export default function QuoteView({ quote, settings, students = [], bookings = [
         )}
         {confirmDelete ? (
           <div className="modal-footer no-print">
-            <span style={{ marginRight: 'auto' }}>Delete quote {quote.number}? Calendar bookings it made stay.</span>
+            <span style={{ marginRight: 'auto' }}>Delete quote {quote.number}? {quote.status === 'accepted' ? 'Its lessons stay on the calendar.' : "Its lessons that haven't been paid for come off the calendar."}</span>
             <button className="btn btn-outline" onClick={() => setConfirmDelete(false)}>Keep it</button>
-            <button className="btn btn-danger" onClick={async () => { await deleteQuote(quote.id); onClose() }}>Delete</button>
+            <button className="btn btn-danger" onClick={async () => { await deleteQuoteAndLessons(quote.id, unplaceQuote({ ...quote, status: 'declined' }, bookings).ops); onClose() }}>Delete</button>
           </div>
         ) : (
           <div className="modal-footer no-print quote-actions">
@@ -132,8 +144,8 @@ export default function QuoteView({ quote, settings, students = [], bookings = [
             <button className="btn btn-outline" onClick={() => { downloadBlob(pdf, filename); markSent() }} disabled={!pdf}>Download PDF</button>
             <button className="btn btn-outline" onClick={onEdit}>Edit</button>
             <span className="quote-actions-more">
-              {quote.status === 'sent' && <button type="button" className="btn-link" onClick={() => updateQuote(quote.id, { status: 'declined' })}>Mark declined</button>}
-              {quote.status === 'declined' && <button type="button" className="btn-link" onClick={() => updateQuote(quote.id, { status: 'sent' })}>Reopen</button>}
+              {quote.status === 'sent' && <button type="button" className="btn-link" onClick={() => setStatus('declined')}>Mark declined</button>}
+              {quote.status === 'declined' && <button type="button" className="btn-link" onClick={() => setStatus('sent')}>Reopen</button>}
               {paid === 0 && <button type="button" className="btn-link" style={{ color: 'var(--red)' }} onClick={() => setConfirmDelete(true)}>Delete</button>}
             </span>
           </div>
